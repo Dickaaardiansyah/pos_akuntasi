@@ -1,0 +1,210 @@
+// models/purchaseModel.js
+// ─────────────────────────────────────────────────────────────────────────────
+// MODEL LAYER — akses data untuk pembelian stok (barang masuk) & supplier.
+// ─────────────────────────────────────────────────────────────────────────────
+const { query, queryOne, insert, execute, transaction } = require("../config/database");
+
+const purchaseModel = {
+  // ─── Suppliers ──────────────────────────────────────────────────────────
+  findAllSuppliers() {
+    return query("SELECT * FROM suppliers WHERE is_active = 1 ORDER BY name ASC");
+  },
+  createSupplier({ name, phone, address, notes }) {
+    return insert("INSERT INTO suppliers (name, phone, address, notes) VALUES (?, ?, ?, ?)", [name, phone || "", address || "", notes || ""]);
+  },
+  findSupplierById(id) {
+    return queryOne("SELECT * FROM suppliers WHERE id = ?", [id]);
+  },
+  updateSupplier(id, existing, patch) {
+    return execute(
+      "UPDATE suppliers SET name=?, phone=?, address=?, notes=?, is_active=? WHERE id=?",
+      [
+        patch.name ?? existing.name,
+        patch.phone ?? existing.phone,
+        patch.address ?? existing.address,
+        patch.notes ?? existing.notes,
+        patch.isActive !== undefined ? patch.isActive : existing.is_active,
+        id,
+      ],
+    );
+  },
+  deactivateSupplier(id) {
+    return execute("UPDATE suppliers SET is_active = 0 WHERE id = ?", [id]);
+  },
+
+  // ─── Purchases (header + item) ─────────────────────────────────────────
+  async createPurchase({ items, supplierId, supplierName, purchaseCode, purchaseDate, notes, recordedBy, occurredAt }) {
+    return transaction(async (conn) => {
+      const productCache = {};
+      for (const item of items) {
+        const [rows] = await conn.execute("SELECT * FROM products WHERE id = ? AND is_active = 1", [item.product_id]);
+        const product = rows[0];
+        if (!product) throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
+        productCache[item.product_id] = product;
+      }
+
+      let totalQty = 0, totalCost = 0;
+      for (const item of items) {
+        totalQty += item.quantity;
+        totalCost += (item.unit_cost || 0) * item.quantity;
+      }
+
+      const [purchaseResult] = await conn.execute(
+        `INSERT INTO purchases
+           (purchase_code, supplier_id, supplier_name, purchase_date, total_items, total_qty, total_cost, notes, recorded_by, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
+        [purchaseCode, supplierId || null, supplierName || "", purchaseDate, items.length, totalQty, totalCost, notes || "", recordedBy || "Admin", occurredAt],
+      );
+
+      const purchaseId = purchaseResult.insertId;
+      const insertedItems = [];
+
+      for (const item of items) {
+        const product = productCache[item.product_id];
+        const subtotal = (item.unit_cost || 0) * item.quantity;
+        const previousStock = product.stock;
+        const newStock = previousStock + item.quantity;
+
+        await conn.execute(
+          `INSERT INTO purchase_items
+             (purchase_id, product_id, product_name, product_barcode, quantity, unit_cost, subtotal_cost, previous_stock, new_stock, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [purchaseId, product.id, product.name, product.barcode || "", item.quantity, item.unit_cost || 0, subtotal, previousStock, newStock, occurredAt],
+        );
+
+        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [newStock, product.id]);
+
+        await conn.execute(
+          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes)
+           VALUES (?, 'in', ?, ?, ?, ?, 'Pembelian stok')`,
+          [product.id, item.quantity, previousStock, newStock, purchaseCode],
+        );
+
+        insertedItems.push({
+          product_id: product.id, product_name: product.name, product_barcode: product.barcode || "",
+          quantity: item.quantity, unit_cost: item.unit_cost || 0, subtotal_cost: subtotal,
+          previous_stock: previousStock, new_stock: newStock, unit: product.unit || "pcs",
+        });
+      }
+
+      return {
+        id: purchaseId, purchase_code: purchaseCode, supplier_id: supplierId || null, supplier_name: supplierName || "",
+        purchase_date: purchaseDate, total_items: items.length, total_qty: totalQty, total_cost: totalCost,
+        notes: notes || "", recorded_by: recordedBy || "Admin", status: "confirmed", created_at: occurredAt, items: insertedItems,
+      };
+    });
+  },
+
+  findAll({ startDate, endDate, supplierId, limit, offset }) {
+    let where = "WHERE 1=1";
+    const params = [];
+    if (startDate) { where += " AND p.purchase_date >= ?"; params.push(startDate); }
+    if (endDate)   { where += " AND p.purchase_date <= ?"; params.push(endDate); }
+    if (supplierId) { where += " AND p.supplier_id = ?"; params.push(supplierId); }
+
+    return Promise.all([
+      query(`SELECT COUNT(*) AS total FROM purchases p ${where}`, params).then(r => r[0]?.total || 0),
+      query(
+        `SELECT p.*, s.name AS supplier_name_ref FROM purchases p LEFT JOIN suppliers s ON p.supplier_id = s.id
+         ${where} ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset],
+      ),
+    ]).then(([total, rows]) => ({ total, rows }));
+  },
+
+  findById(id) {
+    return queryOne(
+      `SELECT p.*, s.name AS supplier_name_ref, s.phone AS supplier_phone
+       FROM purchases p LEFT JOIN suppliers s ON p.supplier_id = s.id WHERE p.id = ?`,
+      [id],
+    );
+  },
+
+  findItemsByPurchaseId(id) {
+    return query(
+      `SELECT pi.*, pr.unit FROM purchase_items pi LEFT JOIN products pr ON pi.product_id = pr.id
+       WHERE pi.purchase_id = ? ORDER BY pi.id ASC`,
+      [id],
+    );
+  },
+
+  reportByPeriod(period, startDate, endDate) {
+    const groupExpr =
+      period === "weekly" ? "DATE_FORMAT(p.purchase_date, '%Y-W%u')" :
+      period === "monthly" ? "DATE_FORMAT(p.purchase_date, '%Y-%m')" :
+      "p.purchase_date";
+    return query(
+      `SELECT ${groupExpr} AS period, COUNT(DISTINCT p.id) AS purchase_count,
+              SUM(p.total_qty) AS total_qty, SUM(p.total_cost) AS total_cost
+       FROM purchases p WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'
+       GROUP BY ${groupExpr} ORDER BY period ASC`,
+      [startDate, endDate],
+    );
+  },
+
+  reportSummary(startDate, endDate) {
+    return queryOne(
+      `SELECT COUNT(DISTINCT p.id) AS total_purchases, COALESCE(SUM(p.total_qty),0) AS total_qty,
+              COALESCE(SUM(p.total_cost),0) AS total_cost, COUNT(DISTINCT p.supplier_id) AS total_suppliers
+       FROM purchases p WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'`,
+      [startDate, endDate],
+    );
+  },
+
+  reportTopProducts(startDate, endDate, limit = 10) {
+    return query(
+      `SELECT pi.product_name, SUM(pi.quantity) AS total_qty, SUM(pi.subtotal_cost) AS total_cost,
+              COUNT(DISTINCT pi.purchase_id) AS purchase_count
+       FROM purchase_items pi JOIN purchases p ON pi.purchase_id = p.id
+       WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'
+       GROUP BY pi.product_id ORDER BY total_qty DESC LIMIT ?`,
+      [startDate, endDate, limit],
+    );
+  },
+
+  reportPerSupplier(startDate, endDate) {
+    return query(
+      `SELECT COALESCE(p.supplier_name, 'Tanpa Supplier') AS supplier, COUNT(DISTINCT p.id) AS purchase_count,
+              COALESCE(SUM(p.total_cost),0) AS total_cost, COALESCE(SUM(p.total_qty),0) AS total_qty
+       FROM purchases p WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'
+       GROUP BY p.supplier_id, p.supplier_name ORDER BY total_cost DESC`,
+      [startDate, endDate],
+    );
+  },
+
+  dashboardThisMonth() {
+    return queryOne(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(total_cost),0) AS total_cost, COALESCE(SUM(total_qty),0) AS total_qty
+       FROM purchases WHERE YEAR(purchase_date)=YEAR(CURDATE()) AND MONTH(purchase_date)=MONTH(CURDATE()) AND status='confirmed'`,
+    );
+  },
+  dashboardLastMonth() {
+    return queryOne(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(total_cost),0) AS total_cost
+       FROM purchases WHERE YEAR(purchase_date)=YEAR(DATE_SUB(CURDATE(),INTERVAL 1 MONTH))
+         AND MONTH(purchase_date)=MONTH(DATE_SUB(CURDATE(),INTERVAL 1 MONTH)) AND status='confirmed'`,
+    );
+  },
+  dashboardRecent(limit = 5) {
+    return query(
+      `SELECT p.*, s.name AS supplier_ref FROM purchases p LEFT JOIN suppliers s ON p.supplier_id=s.id
+       WHERE p.status='confirmed' ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ?`,
+      [limit],
+    );
+  },
+  dashboardTopProductsThisMonth(limit = 5) {
+    return query(
+      `SELECT pi.product_name, SUM(pi.quantity) AS qty
+       FROM purchase_items pi JOIN purchases p ON pi.purchase_id=p.id
+       WHERE YEAR(p.purchase_date)=YEAR(CURDATE()) AND MONTH(p.purchase_date)=MONTH(CURDATE()) AND p.status='confirmed'
+       GROUP BY pi.product_id ORDER BY qty DESC LIMIT ?`,
+      [limit],
+    );
+  },
+
+  deletePurchase(id) {
+    return execute("DELETE FROM purchases WHERE id = ?", [id]);
+  },
+};
+
+module.exports = purchaseModel;

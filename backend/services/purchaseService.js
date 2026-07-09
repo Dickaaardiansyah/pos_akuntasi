@@ -1,0 +1,100 @@
+// services/purchaseService.js
+// ─────────────────────────────────────────────────────────────────────────────
+// SERVICE LAYER — pencatatan pembelian stok dari supplier & laporan pembelian.
+// ─────────────────────────────────────────────────────────────────────────────
+const purchaseModel = require("../models/purchaseModel");
+const { ValidationError, NotFoundError } = require("./productService");
+const { toLocalDatetime, defaultDateRange } = require("./transactionService");
+
+function generatePurchaseCode() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+  const rand = Math.floor(Math.random() * 9000 + 1000);
+  return `PRC${date}${rand}`;
+}
+
+const purchaseService = {
+  listSuppliers() {
+    return purchaseModel.findAllSuppliers();
+  },
+
+  async createSupplier({ name, phone, address, notes }) {
+    if (!name) throw new ValidationError("Nama supplier wajib diisi");
+    const result = await purchaseModel.createSupplier({ name, phone, address, notes });
+    return purchaseModel.findSupplierById(result.insertId);
+  },
+
+  async updateSupplier(id, patch) {
+    const existing = await purchaseModel.findSupplierById(id);
+    if (!existing) throw new NotFoundError("Supplier tidak ditemukan");
+    await purchaseModel.updateSupplier(id, existing, {
+      name: patch.name, phone: patch.phone, address: patch.address, notes: patch.notes, isActive: patch.is_active,
+    });
+    return purchaseModel.findSupplierById(id);
+  },
+
+  deleteSupplier(id) {
+    return purchaseModel.deactivateSupplier(id);
+  },
+
+  async recordPurchase(payload) {
+    const { items, supplier_id, supplier_name, purchase_date, notes, recorded_by } = payload;
+    if (!items || items.length === 0) throw new ValidationError("Tidak ada produk dalam pembelian");
+
+    const occurredAt = toLocalDatetime();
+    return purchaseModel.createPurchase({
+      items, supplierId: supplier_id, supplierName: supplier_name,
+      purchaseCode: generatePurchaseCode(),
+      purchaseDate: purchase_date || occurredAt.slice(0, 10),
+      notes, recordedBy: recorded_by, occurredAt,
+    });
+  },
+
+  async list({ start_date, end_date, supplier_id, page = 1, limit = 50 }) {
+    const parsedLimit = parseInt(limit);
+    const parsedPage = parseInt(page);
+    const { total, rows } = await purchaseModel.findAll({
+      startDate: start_date, endDate: end_date, supplierId: supplier_id,
+      limit: parsedLimit, offset: (parsedPage - 1) * parsedLimit,
+    });
+    return { data: rows, total, page: parsedPage, limit: parsedLimit };
+  },
+
+  async getDetail(id) {
+    const purchase = await purchaseModel.findById(id);
+    if (!purchase) throw new NotFoundError("Pembelian tidak ditemukan");
+    const items = await purchaseModel.findItemsByPurchaseId(id);
+    return { ...purchase, items };
+  },
+
+  async report({ start_date, end_date, period = "daily" }) {
+    const { startDate, endDate } = defaultDateRange(start_date, end_date);
+    const [periodData, summary, topProducts, perSupplier] = await Promise.all([
+      purchaseModel.reportByPeriod(period, startDate, endDate),
+      purchaseModel.reportSummary(startDate, endDate),
+      purchaseModel.reportTopProducts(startDate, endDate),
+      purchaseModel.reportPerSupplier(startDate, endDate),
+    ]);
+    return { summary, periodData, topProducts, perSupplier, startDate, endDate, period };
+  },
+
+  async dashboard() {
+    const [thisMonth, lastMonth, recentPurchases, topProductsMonth] = await Promise.all([
+      purchaseModel.dashboardThisMonth(),
+      purchaseModel.dashboardLastMonth(),
+      purchaseModel.dashboardRecent(),
+      purchaseModel.dashboardTopProductsThisMonth(),
+    ]);
+    return { thisMonth, lastMonth, recentPurchases, topProductsMonth };
+  },
+
+  async deletePurchase(id) {
+    const purchase = await purchaseModel.findById(id);
+    if (!purchase) throw new NotFoundError("Pembelian tidak ditemukan");
+    if (purchase.status === "confirmed") throw new ValidationError("Pembelian yang sudah dikonfirmasi tidak dapat dihapus");
+    await purchaseModel.deletePurchase(id);
+  },
+};
+
+module.exports = purchaseService;

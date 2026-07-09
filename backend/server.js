@@ -1,0 +1,54 @@
+// server.js — POS System (MySQL Edition) — refactored, layered architecture
+require("dotenv").config();
+const path = require("path");
+const express = require("express");
+const cors = require("cors");
+const { initializeDatabase } = require("./config/database");
+const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+app.use(
+  cors({
+    origin: ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173"],
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  }),
+);
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true }));
+
+if (process.env.NODE_ENV !== "production") {
+  app.use((req, res, next) => {
+    console.log(`[${new Date().toTimeString().slice(0, 8)}] ${req.method} ${req.path}`);
+    next();
+  });
+}
+
+app.get("/health", (req, res) => {
+  res.json({ status: "OK", db: "MySQL", timestamp: new Date().toISOString() });
+});
+
+initializeDatabase()
+  .then(() => {
+    app.use("/api", require("./routes/index"));
+
+    app.use(notFoundHandler);
+    app.use(errorHandler);
+
+    app.listen(PORT, () => {
+      console.log(`
+╔══════════════════════════════════════════════╗
+║        POS System Backend v2.0 (MySQL)       ║
+║        Layered: Model → Service → Controller  ║
+╠══════════════════════════════════════════════╣
+║  URL  : http://localhost:${PORT}                 ║
+║  DB   : ${(process.env.DB_NAME || "pos_system").padEnd(36)}║
+╚══════════════════════════════════════════════╝`);
+    });
+  })
+  .catch((err) => {
+    console.error("❌ Startup gagal:", err.message);
+    process.exit(1);
+  });

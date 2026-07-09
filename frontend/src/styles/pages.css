@@ -1,0 +1,28 @@
+/* src/styles/pages.css — gaya tambahan spesifik per-halaman (non-kasir) */
+
+.chart-card { padding: 20px; }
+.chart-card__title { font-size: 14px; font-weight: 700; margin-bottom: 16px; }
+
+.low-stock-row td { color: var(--accent-orange); }
+
+.filter-bar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: center; }
+.filter-bar > * { flex-shrink: 0; }
+
+.dashboard-summary-card { display: flex; align-items: center; justify-content: space-between; }
+.dashboard-summary-card .value--profit { color: var(--accent-green); }
+.dashboard-summary-card .value--loss { color: var(--accent-red); }
+
+.thumb-placeholder {
+  width: 36px; height: 36px; border-radius: 8px; background: var(--bg-secondary);
+  display: flex; align-items: center; justify-content: center; color: var(--text-muted); flex-shrink: 0;
+}
+
+.cart-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; padding: 40px 20px; color: var(--text-muted); gap: 8px; }
+
+.receipt-preview { background: white; color: #111; padding: 16px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12px; max-width: 300px; margin: 0 auto; }
+
+.user-row-inactive { opacity: 0.5; }
+
+@media (max-width: 768px) {
+  .page-header, .page-body { padding-left: 16px; padding-right: 16px; }
+}

@@ -1,0 +1,221 @@
+// src/views/pages/Purchase.jsx
+import { useState } from "react";
+import { Plus, Trash2, Eye, X, Truck } from "lucide-react";
+import { usePurchasePresenter, usePurchaseFormPresenter } from "../../presenters/usePurchasePresenter";
+import { purchaseModel } from "../../models/purchaseModel";
+import { PageLoader, EmptyState, SearchInput, Pagination } from "../components/UI";
+import { formatRupiah, formatDate } from "../../utils/format";
+import toast from "react-hot-toast";
+
+const TABS = [
+  { id: "list", label: "Riwayat Pembelian" },
+  { id: "new", label: "Pembelian Baru" },
+  { id: "suppliers", label: "Supplier" },
+];
+
+export default function Purchase() {
+  const pu = usePurchasePresenter();
+
+  if (pu.loading) return <PageLoader text="Memuat data pembelian..." />;
+
+  return (
+    <div className="fade-in">
+      <div className="page-header">
+        <div>
+          <div className="page-title">Pembelian Stok</div>
+          <div className="page-subtitle">Catat barang masuk dari supplier</div>
+        </div>
+      </div>
+
+      <div className="page-body">
+        <div className="tab-nav">
+          {TABS.map((t) => (
+            <button key={t.id} className={`tab-btn ${pu.tab === t.id ? "active" : ""}`} onClick={() => pu.setTab(t.id)}>{t.label}</button>
+          ))}
+        </div>
+
+        {pu.tab === "list" && <PurchaseList pu={pu} />}
+        {pu.tab === "new" && <NewPurchaseForm products={pu.products} suppliers={pu.suppliers} onSuccess={pu.reload} />}
+        {pu.tab === "suppliers" && <SupplierList suppliers={pu.suppliers} onReload={pu.reload} />}
+      </div>
+
+      {pu.selected && (
+        <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && pu.setSelected(null)}>
+          <div className="modal">
+            <div className="modal-header">
+              <h2 className="modal-title">Detail Pembelian</h2>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pu.setSelected(null)}><X size={16} /></button>
+            </div>
+            <div className="modal-body">
+              <div className="statement-row"><span>Kode</span><span className="font-mono">{pu.selected.purchase_code}</span></div>
+              <div className="statement-row"><span>Tanggal</span><span>{formatDate(pu.selected.purchase_date)}</span></div>
+              <div className="statement-row"><span>Supplier</span><span>{pu.selected.supplier_name || pu.selected.supplier_name_ref || "-"}</span></div>
+              <div className="divider" />
+              {pu.selected.items?.map((item) => (
+                <div key={item.id} className="statement-row">
+                  <span>{item.product_name} x{item.quantity}</span>
+                  <span className="statement-value">{formatRupiah(item.subtotal_cost)}</span>
+                </div>
+              ))}
+              <div className="divider" />
+              <div className="statement-row statement-row--total"><span>Total Biaya</span><span className="statement-value">{formatRupiah(pu.selected.total_cost)}</span></div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-ghost" onClick={() => pu.setSelected(null)}>Tutup</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PurchaseList({ pu }) {
+  if (pu.purchases.length === 0) return <EmptyState icon={Truck} title="Belum ada pembelian" description="Catat pembelian stok pertama Anda" />;
+  return (
+    <>
+      <div className="table-container">
+        <table>
+          <thead><tr><th>Kode</th><th>Tanggal</th><th>Supplier</th><th>Total Item</th><th>Total Biaya</th><th></th></tr></thead>
+          <tbody>
+            {pu.purchases.map((p) => (
+              <tr key={p.id}>
+                <td className="font-mono text-xs">{p.purchase_code}</td>
+                <td className="text-sm">{formatDate(p.purchase_date)}</td>
+                <td>{p.supplier_name || p.supplier_name_ref || "-"}</td>
+                <td>{p.total_qty}</td>
+                <td className="font-mono font-bold">{formatRupiah(p.total_cost)}</td>
+                <td><button className="btn btn-ghost btn-icon btn-sm" onClick={() => pu.viewDetail(p.id)}><Eye size={14} /></button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pagination page={pu.page} totalPages={Math.max(1, Math.ceil(pu.total / 20))} total={pu.total} limit={20} onPageChange={pu.setPage} />
+    </>
+  );
+}
+
+function NewPurchaseForm({ products, suppliers, onSuccess }) {
+  const f = usePurchaseFormPresenter(products, onSuccess);
+  const [search, setSearch] = useState("");
+
+  const filteredProducts = products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <div className="chart-card__title">Pilih Produk</div>
+        <SearchInput value={search} onChange={setSearch} placeholder="Cari produk..." className="mb-3 w-full" />
+        <div style={{ maxHeight: 360, overflowY: "auto" }}>
+          {filteredProducts.map((p) => (
+            <div key={p.id} className="cart-item" style={{ cursor: "pointer" }} onClick={() => f.addItem(p)}>
+              <div style={{ flex: 1 }}>
+                <div className="cart-item-name">{p.name}</div>
+                <div className="cart-item-price">Modal: {formatRupiah(p.cost_price)} • Stok: {p.stock} {p.unit}</div>
+              </div>
+              <Plus size={16} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="chart-card__title">Detail Pembelian</div>
+        <div className="form-group">
+          <label className="form-label">Supplier</label>
+          <select className="form-select" value={f.supplierId} onChange={(e) => { f.setSupplierId(e.target.value); f.setSupplierName(suppliers.find((s) => s.id == e.target.value)?.name || ""); }}>
+            <option value="">Tanpa Supplier</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Tanggal Pembelian</label>
+          <input type="date" className="form-input" value={f.purchaseDate} onChange={(e) => f.setPurchaseDate(e.target.value)} />
+        </div>
+
+        <div className="divider" />
+
+        {f.items.length === 0 ? (
+          <div className="text-sm text-muted">Belum ada produk dipilih</div>
+        ) : (
+          f.items.map((item) => (
+            <div key={item.product_id} className="cart-item">
+              <div style={{ flex: 1 }}>
+                <div className="cart-item-name">{item.product_name}</div>
+                <div className="flex gap-2 mt-1">
+                  <input type="number" className="form-input" style={{ width: 70 }} value={item.quantity} onChange={(e) => f.updateItem(item.product_id, "quantity", e.target.value)} />
+                  <input type="number" className="form-input" style={{ width: 110 }} value={item.unit_cost} onChange={(e) => f.updateItem(item.product_id, "unit_cost", e.target.value)} />
+                </div>
+              </div>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => f.removeItem(item.product_id)}><Trash2 size={14} /></button>
+            </div>
+          ))
+        )}
+
+        <div className="divider" />
+        <div className="statement-row"><span>Total Qty</span><span className="statement-value">{f.totalQty}</span></div>
+        <div className="statement-row statement-row--total"><span>Total Biaya</span><span className="statement-value">{formatRupiah(f.totalCost)}</span></div>
+
+        <button className="btn btn-primary btn-lg w-full mt-3" onClick={f.submit} disabled={f.submitting || f.items.length === 0}>
+          {f.submitting ? "Menyimpan..." : "Simpan Pembelian"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SupplierList({ suppliers, onReload }) {
+  const [form, setForm] = useState({ name: "", phone: "", address: "" });
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit() {
+    if (!form.name) { toast.error("Nama supplier wajib diisi"); return; }
+    setSubmitting(true);
+    try {
+      await purchaseModel.createSupplier(form);
+      toast.success("Supplier ditambahkan");
+      setForm({ name: "", phone: "", address: "" });
+      onReload();
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <div className="chart-card__title">Tambah Supplier</div>
+        <div className="form-group">
+          <label className="form-label">Nama Supplier</label>
+          <input className="form-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+        </div>
+        <div className="form-group">
+          <label className="form-label">No. Telepon</label>
+          <input className="form-input" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
+        </div>
+        <div className="form-group">
+          <label className="form-label">Alamat</label>
+          <textarea className="form-textarea" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
+        </div>
+        <button className="btn btn-primary w-full" onClick={submit} disabled={submitting}>{submitting ? "Menyimpan..." : "Tambah Supplier"}</button>
+      </div>
+
+      <div className="card">
+        <div className="chart-card__title">Daftar Supplier ({suppliers.length})</div>
+        {suppliers.length === 0 ? <EmptyState icon={Truck} title="Belum ada supplier" /> : (
+          suppliers.map((s) => (
+            <div key={s.id} className="cart-item">
+              <div style={{ flex: 1 }}>
+                <div className="cart-item-name">{s.name}</div>
+                <div className="cart-item-price">{s.phone || "-"}</div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
