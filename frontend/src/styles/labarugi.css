@@ -1,5 +1,68 @@
 /* src/styles/labarugi.css — tampilan Laporan Laba Rugi & biaya operasional */
 
+/* Pemilihan jenis laporan (kartu grid), mengikuti pola .stat-card / .ratio-card */
+.report-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+.report-picker__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.report-picker__item:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--accent-blue);
+}
+.report-picker__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.15);
+  color: var(--accent-blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.report-picker__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.report-picker__title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.report-picker__desc { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+
+/* Tabel laporan multi-kolom & perbandingan periode */
+.statement-table { width: 100%; }
+.statement-table th:first-child, .statement-table td:first-child { text-align: left; }
+.statement-table__section td {
+  background: var(--bg-secondary);
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+  color: var(--text-muted); padding-top: 10px; padding-bottom: 10px;
+}
+.statement-table__indent td:first-child { padding-left: 32px; color: var(--text-secondary); }
+.statement-table__subtotal td { font-weight: 700; color: var(--text-primary); border-top: 1px dashed var(--border-light); }
+.statement-table__total td {
+  font-weight: 800; font-size: 14px; color: var(--text-primary);
+  border-top: 1px solid var(--border-light); background: rgba(59, 130, 246, 0.06);
+}
+
+.text-success { color: var(--accent-green); }
+.text-danger { color: var(--accent-red); }
+
 .statement { max-width: 640px; }
 .statement-row {
   display: flex; align-items: baseline; justify-content: space-between;

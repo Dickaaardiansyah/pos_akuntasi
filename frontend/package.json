@@ -14,7 +14,10 @@
     "recharts": "^2.9.3",
     "lucide-react": "^0.294.0",
     "react-hot-toast": "^2.4.1",
-    "date-fns": "^3.0.6"
+    "date-fns": "^3.0.6",
+    "jspdf": "^2.5.2",
+    "jspdf-autotable": "^3.8.4",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/react": "^18.2.37",

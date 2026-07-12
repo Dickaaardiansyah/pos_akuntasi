@@ -55,12 +55,32 @@ const productModel = {
     return queryOne("SELECT id FROM products WHERE barcode = ?", [barcode]);
   },
 
-  create({ barcode, name, description, categoryId, price, costPrice, stock, minStock, unit }) {
+  create({
+    barcode,
+    name,
+    description,
+    categoryId,
+    price,
+    costPrice,
+    stock,
+    minStock,
+    unit,
+  }) {
     return insert(
       `INSERT INTO products
         (barcode, name, description, category_id, price, cost_price, stock, min_stock, unit)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [barcode, name, description || "", categoryId || null, price, costPrice || 0, stock || 0, minStock || 5, unit || "pcs"],
+      [
+        barcode,
+        name,
+        description || "",
+        categoryId || null,
+        price,
+        costPrice || 0,
+        stock || 0,
+        minStock || 5,
+        unit || "pcs",
+      ],
     );
   },
 
@@ -73,7 +93,9 @@ const productModel = {
         patch.barcode ?? existing.barcode,
         patch.name ?? existing.name,
         patch.description ?? existing.description,
-        patch.categoryId !== undefined ? patch.categoryId : existing.category_id,
+        patch.categoryId !== undefined
+          ? patch.categoryId
+          : existing.category_id,
         patch.price ?? existing.price,
         patch.costPrice ?? existing.cost_price,
         patch.minStock ?? existing.min_stock,
@@ -85,7 +107,10 @@ const productModel = {
   },
 
   updateStockValue(id, newStock) {
-    return execute("UPDATE products SET stock = ? WHERE id = ?", [newStock, id]);
+    return execute("UPDATE products SET stock = ? WHERE id = ?", [
+      newStock,
+      id,
+    ]);
   },
 
   softDelete(id) {
@@ -93,12 +118,30 @@ const productModel = {
   },
 
   // ─── Stock history ──────────────────────────────────────────────────────
-  addStockHistory({ productId, type, quantity, previousStock, newStock, reference, notes }) {
+  addStockHistory({
+    productId,
+    type,
+    quantity,
+    previousStock,
+    newStock,
+    reference,
+    notes,
+    createdBy,
+  }) {
     return insert(
       `INSERT INTO stock_history
-        (product_id, type, quantity, previous_stock, new_stock, reference, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [productId, type, quantity, previousStock, newStock, reference || "", notes || ""],
+        (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        productId,
+        type,
+        quantity,
+        previousStock,
+        newStock,
+        reference || "",
+        notes || "",
+        createdBy || "",
+      ],
     );
   },
 
@@ -117,7 +160,10 @@ const productModel = {
   },
 
   createCategory(name, description) {
-    return insert("INSERT INTO categories (name, description) VALUES (?, ?)", [name, description || ""]);
+    return insert("INSERT INTO categories (name, description) VALUES (?, ?)", [
+      name,
+      description || "",
+    ]);
   },
 
   findCategoryById(id) {

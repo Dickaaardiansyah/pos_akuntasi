@@ -8,5 +8,7 @@ router.use(require("./transaction.routes"));
 router.use(require("./purchase.routes"));
 router.use(require("./settings.routes"));
 router.use(require("./accounting.routes"));
+router.use(require("./stockOpname.routes"));
+router.use(require("./stockMutation.routes"));
 
 module.exports = router;

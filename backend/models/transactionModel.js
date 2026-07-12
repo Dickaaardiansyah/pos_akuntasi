@@ -12,7 +12,17 @@ const transactionModel = {
    * validasi stok, kunci baris produk, insert header + item, update stok,
    * catat riwayat stok. `items` = [{ product_id, quantity }]
    */
-  async createSale({ items, paymentMethod, paymentAmount, customerName, cashierName, discountAmount, notes, transactionCode, occurredAt }) {
+  async createSale({
+    items,
+    paymentMethod,
+    paymentAmount,
+    customerName,
+    cashierName,
+    discountAmount,
+    notes,
+    transactionCode,
+    occurredAt,
+  }) {
     return transaction(async (conn) => {
       const productCache = {};
       for (const item of items) {
@@ -21,28 +31,46 @@ const transactionModel = {
           [item.product_id],
         );
         const product = rows[0];
-        if (!product) throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
+        if (!product)
+          throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
         if (product.stock < item.quantity) {
-          throw new Error(`Stok ${product.name} tidak mencukupi. Tersedia: ${product.stock}`);
+          throw new Error(
+            `Stok ${product.name} tidak mencukupi. Tersedia: ${product.stock}`,
+          );
         }
         productCache[item.product_id] = product;
       }
 
       let totalAmount = 0;
-      for (const item of items) totalAmount += parseFloat(productCache[item.product_id].price) * item.quantity;
+      for (const item of items)
+        totalAmount +=
+          parseFloat(productCache[item.product_id].price) * item.quantity;
 
       const discount = parseFloat(discountAmount) || 0;
       const finalAmount = totalAmount - discount;
       const paid = parseFloat(paymentAmount) || finalAmount;
       const change = paid - finalAmount;
-      if (paid < finalAmount) throw new Error("Jumlah pembayaran kurang dari total");
+      if (paid < finalAmount)
+        throw new Error("Jumlah pembayaran kurang dari total");
 
       const [txResult] = await conn.execute(
         `INSERT INTO transactions
            (transaction_code, total_amount, discount_amount, tax_amount, final_amount,
             payment_method, payment_amount, change_amount, customer_name, cashier_name, notes, status, created_at)
          VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)`,
-        [transactionCode, totalAmount, discount, finalAmount, paymentMethod || "cash", paid, change, customerName || "", cashierName || "Kasir", notes || "", occurredAt],
+        [
+          transactionCode,
+          totalAmount,
+          discount,
+          finalAmount,
+          paymentMethod || "cash",
+          paid,
+          change,
+          customerName || "",
+          cashierName || "Kasir",
+          notes || "",
+          occurredAt,
+        ],
       );
 
       const transactionId = txResult.insertId;
@@ -57,15 +85,35 @@ const transactionModel = {
           `INSERT INTO transaction_items
              (transaction_id, product_id, product_name, product_barcode, quantity, unit_price, unit_cost, discount, subtotal, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-          [transactionId, product.id, product.name, product.barcode, item.quantity, product.price, product.cost_price, subtotal, occurredAt],
+          [
+            transactionId,
+            product.id,
+            product.name,
+            product.barcode,
+            item.quantity,
+            product.price,
+            product.cost_price,
+            subtotal,
+            occurredAt,
+          ],
         );
 
-        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [newStock, product.id]);
+        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+          newStock,
+          product.id,
+        ]);
 
         await conn.execute(
-          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes)
-           VALUES (?, 'out', ?, ?, ?, ?, 'Terjual')`,
-          [product.id, item.quantity, product.stock, newStock, transactionCode],
+          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
+           VALUES (?, 'out', ?, ?, ?, ?, 'Terjual', ?)`,
+          [
+            product.id,
+            item.quantity,
+            product.stock,
+            newStock,
+            transactionCode,
+            cashierName || "Kasir",
+          ],
         );
 
         insertedItems.push({
@@ -103,13 +151,28 @@ const transactionModel = {
   findAll({ startDate, endDate, paymentMethod, limit, offset }) {
     let where = "WHERE t.status = 'completed'";
     const params = [];
-    if (startDate) { where += " AND DATE(t.created_at) >= ?"; params.push(startDate); }
-    if (endDate)   { where += " AND DATE(t.created_at) <= ?"; params.push(endDate); }
-    if (paymentMethod) { where += " AND t.payment_method = ?"; params.push(paymentMethod); }
+    if (startDate) {
+      where += " AND DATE(t.created_at) >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND DATE(t.created_at) <= ?";
+      params.push(endDate);
+    }
+    if (paymentMethod) {
+      where += " AND t.payment_method = ?";
+      params.push(paymentMethod);
+    }
 
     return Promise.all([
-      query(`SELECT COUNT(*) AS total FROM transactions t ${where}`, params).then(r => r[0]?.total || 0),
-      query(`SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]),
+      query(
+        `SELECT COUNT(*) AS total FROM transactions t ${where}`,
+        params,
+      ).then((r) => r[0]?.total || 0),
+      query(
+        `SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset],
+      ),
     ]).then(([total, rows]) => ({ total, rows }));
   },
 
@@ -127,9 +190,11 @@ const transactionModel = {
   // ─── Laporan penjualan ──────────────────────────────────────────────────
   salesGroupedByPeriod(period, startDate, endDate) {
     const groupExpr =
-      period === "weekly" ? "DATE_FORMAT(t.created_at, '%Y-W%u')" :
-      period === "monthly" ? "DATE_FORMAT(t.created_at, '%Y-%m')" :
-      "DATE(t.created_at)";
+      period === "weekly"
+        ? "DATE_FORMAT(t.created_at, '%Y-W%u')"
+        : period === "monthly"
+          ? "DATE_FORMAT(t.created_at, '%Y-%m')"
+          : "DATE(t.created_at)";
     return query(
       `SELECT ${groupExpr} AS period,
               COUNT(DISTINCT t.id)   AS transaction_count,

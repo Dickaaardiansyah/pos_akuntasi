@@ -21,7 +21,11 @@ class NotFoundError extends Error {
 
 const productService = {
   listProducts({ category, search, low_stock }) {
-    return productModel.findAll({ categoryId: category, search, lowStockOnly: low_stock === "true" });
+    return productModel.findAll({
+      categoryId: category,
+      search,
+      lowStockOnly: low_stock === "true",
+    });
   },
 
   async getByBarcode(barcode) {
@@ -38,13 +42,15 @@ const productService = {
 
   async createProduct(payload) {
     const { barcode, name, price } = payload;
-    if (!barcode || !name || !price) throw new ValidationError("Barcode, nama, dan harga wajib diisi");
+    if (!barcode || !name || !price)
+      throw new ValidationError("Barcode, nama, dan harga wajib diisi");
 
     const duplicate = await productModel.existsByBarcode(barcode);
     if (duplicate) throw new ValidationError("Barcode sudah digunakan");
 
     const result = await productModel.create({
-      barcode, name,
+      barcode,
+      name,
       description: payload.description,
       categoryId: payload.category_id,
       price: payload.price,
@@ -57,8 +63,13 @@ const productService = {
     const initialStock = Number(payload.stock) || 0;
     if (initialStock > 0) {
       await productModel.addStockHistory({
-        productId: result.insertId, type: "in", quantity: initialStock,
-        previousStock: 0, newStock: initialStock, reference: "initial", notes: "Stok awal",
+        productId: result.insertId,
+        type: "in",
+        quantity: initialStock,
+        previousStock: 0,
+        newStock: initialStock,
+        reference: "initial",
+        notes: "Stok awal",
       });
     }
     return productModel.findByIdRaw(result.insertId);
@@ -72,7 +83,8 @@ const productService = {
       barcode: payload.barcode,
       name: payload.name,
       description: payload.description,
-      categoryId: payload.category_id !== undefined ? payload.category_id : undefined,
+      categoryId:
+        payload.category_id !== undefined ? payload.category_id : undefined,
       price: payload.price,
       costPrice: payload.cost_price,
       minStock: payload.min_stock,
@@ -82,7 +94,7 @@ const productService = {
     return productModel.findByIdRaw(id);
   },
 
-  async updateStock(id, { quantity, type, notes }) {
+  async updateStock(id, { quantity, type, notes, recorded_by }) {
     const product = await productModel.findByIdRaw(id);
     if (!product) throw new NotFoundError("Produk tidak ditemukan");
 
@@ -98,7 +110,14 @@ const productService = {
 
     await productModel.updateStockValue(id, newStock);
     await productModel.addStockHistory({
-      productId: id, type, quantity, previousStock: product.stock, newStock, notes,
+      productId: id,
+      type,
+      quantity,
+      previousStock: product.stock,
+      newStock,
+      notes,
+      reference: "manual",
+      createdBy: recorded_by || "Admin",
     });
     return productModel.findByIdRaw(id);
   },

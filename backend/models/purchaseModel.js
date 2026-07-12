@@ -2,15 +2,26 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // MODEL LAYER — akses data untuk pembelian stok (barang masuk) & supplier.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, execute, transaction } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  execute,
+  transaction,
+} = require("../config/database");
 
 const purchaseModel = {
   // ─── Suppliers ──────────────────────────────────────────────────────────
   findAllSuppliers() {
-    return query("SELECT * FROM suppliers WHERE is_active = 1 ORDER BY name ASC");
+    return query(
+      "SELECT * FROM suppliers WHERE is_active = 1 ORDER BY name ASC",
+    );
   },
   createSupplier({ name, phone, address, notes }) {
-    return insert("INSERT INTO suppliers (name, phone, address, notes) VALUES (?, ?, ?, ?)", [name, phone || "", address || "", notes || ""]);
+    return insert(
+      "INSERT INTO suppliers (name, phone, address, notes) VALUES (?, ?, ?, ?)",
+      [name, phone || "", address || "", notes || ""],
+    );
   },
   findSupplierById(id) {
     return queryOne("SELECT * FROM suppliers WHERE id = ?", [id]);
@@ -33,17 +44,31 @@ const purchaseModel = {
   },
 
   // ─── Purchases (header + item) ─────────────────────────────────────────
-  async createPurchase({ items, supplierId, supplierName, purchaseCode, purchaseDate, notes, recordedBy, occurredAt }) {
+  async createPurchase({
+    items,
+    supplierId,
+    supplierName,
+    purchaseCode,
+    purchaseDate,
+    notes,
+    recordedBy,
+    occurredAt,
+  }) {
     return transaction(async (conn) => {
       const productCache = {};
       for (const item of items) {
-        const [rows] = await conn.execute("SELECT * FROM products WHERE id = ? AND is_active = 1", [item.product_id]);
+        const [rows] = await conn.execute(
+          "SELECT * FROM products WHERE id = ? AND is_active = 1",
+          [item.product_id],
+        );
         const product = rows[0];
-        if (!product) throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
+        if (!product)
+          throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
         productCache[item.product_id] = product;
       }
 
-      let totalQty = 0, totalCost = 0;
+      let totalQty = 0,
+        totalCost = 0;
       for (const item of items) {
         totalQty += item.quantity;
         totalCost += (item.unit_cost || 0) * item.quantity;
@@ -53,7 +78,18 @@ const purchaseModel = {
         `INSERT INTO purchases
            (purchase_code, supplier_id, supplier_name, purchase_date, total_items, total_qty, total_cost, notes, recorded_by, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
-        [purchaseCode, supplierId || null, supplierName || "", purchaseDate, items.length, totalQty, totalCost, notes || "", recordedBy || "Admin", occurredAt],
+        [
+          purchaseCode,
+          supplierId || null,
+          supplierName || "",
+          purchaseDate,
+          items.length,
+          totalQty,
+          totalCost,
+          notes || "",
+          recordedBy || "Admin",
+          occurredAt,
+        ],
       );
 
       const purchaseId = purchaseResult.insertId;
@@ -69,28 +105,65 @@ const purchaseModel = {
           `INSERT INTO purchase_items
              (purchase_id, product_id, product_name, product_barcode, quantity, unit_cost, subtotal_cost, previous_stock, new_stock, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [purchaseId, product.id, product.name, product.barcode || "", item.quantity, item.unit_cost || 0, subtotal, previousStock, newStock, occurredAt],
+          [
+            purchaseId,
+            product.id,
+            product.name,
+            product.barcode || "",
+            item.quantity,
+            item.unit_cost || 0,
+            subtotal,
+            previousStock,
+            newStock,
+            occurredAt,
+          ],
         );
 
-        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [newStock, product.id]);
+        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+          newStock,
+          product.id,
+        ]);
 
         await conn.execute(
-          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes)
-           VALUES (?, 'in', ?, ?, ?, ?, 'Pembelian stok')`,
-          [product.id, item.quantity, previousStock, newStock, purchaseCode],
+          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
+           VALUES (?, 'in', ?, ?, ?, ?, 'Pembelian stok', ?)`,
+          [
+            product.id,
+            item.quantity,
+            previousStock,
+            newStock,
+            purchaseCode,
+            recordedBy || "Admin",
+          ],
         );
 
         insertedItems.push({
-          product_id: product.id, product_name: product.name, product_barcode: product.barcode || "",
-          quantity: item.quantity, unit_cost: item.unit_cost || 0, subtotal_cost: subtotal,
-          previous_stock: previousStock, new_stock: newStock, unit: product.unit || "pcs",
+          product_id: product.id,
+          product_name: product.name,
+          product_barcode: product.barcode || "",
+          quantity: item.quantity,
+          unit_cost: item.unit_cost || 0,
+          subtotal_cost: subtotal,
+          previous_stock: previousStock,
+          new_stock: newStock,
+          unit: product.unit || "pcs",
         });
       }
 
       return {
-        id: purchaseId, purchase_code: purchaseCode, supplier_id: supplierId || null, supplier_name: supplierName || "",
-        purchase_date: purchaseDate, total_items: items.length, total_qty: totalQty, total_cost: totalCost,
-        notes: notes || "", recorded_by: recordedBy || "Admin", status: "confirmed", created_at: occurredAt, items: insertedItems,
+        id: purchaseId,
+        purchase_code: purchaseCode,
+        supplier_id: supplierId || null,
+        supplier_name: supplierName || "",
+        purchase_date: purchaseDate,
+        total_items: items.length,
+        total_qty: totalQty,
+        total_cost: totalCost,
+        notes: notes || "",
+        recorded_by: recordedBy || "Admin",
+        status: "confirmed",
+        created_at: occurredAt,
+        items: insertedItems,
       };
     });
   },
@@ -98,12 +171,23 @@ const purchaseModel = {
   findAll({ startDate, endDate, supplierId, limit, offset }) {
     let where = "WHERE 1=1";
     const params = [];
-    if (startDate) { where += " AND p.purchase_date >= ?"; params.push(startDate); }
-    if (endDate)   { where += " AND p.purchase_date <= ?"; params.push(endDate); }
-    if (supplierId) { where += " AND p.supplier_id = ?"; params.push(supplierId); }
+    if (startDate) {
+      where += " AND p.purchase_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND p.purchase_date <= ?";
+      params.push(endDate);
+    }
+    if (supplierId) {
+      where += " AND p.supplier_id = ?";
+      params.push(supplierId);
+    }
 
     return Promise.all([
-      query(`SELECT COUNT(*) AS total FROM purchases p ${where}`, params).then(r => r[0]?.total || 0),
+      query(`SELECT COUNT(*) AS total FROM purchases p ${where}`, params).then(
+        (r) => r[0]?.total || 0,
+      ),
       query(
         `SELECT p.*, s.name AS supplier_name_ref FROM purchases p LEFT JOIN suppliers s ON p.supplier_id = s.id
          ${where} ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ? OFFSET ?`,
@@ -130,9 +214,11 @@ const purchaseModel = {
 
   reportByPeriod(period, startDate, endDate) {
     const groupExpr =
-      period === "weekly" ? "DATE_FORMAT(p.purchase_date, '%Y-W%u')" :
-      period === "monthly" ? "DATE_FORMAT(p.purchase_date, '%Y-%m')" :
-      "p.purchase_date";
+      period === "weekly"
+        ? "DATE_FORMAT(p.purchase_date, '%Y-W%u')"
+        : period === "monthly"
+          ? "DATE_FORMAT(p.purchase_date, '%Y-%m')"
+          : "p.purchase_date";
     return query(
       `SELECT ${groupExpr} AS period, COUNT(DISTINCT p.id) AS purchase_count,
               SUM(p.total_qty) AS total_qty, SUM(p.total_cost) AS total_cost

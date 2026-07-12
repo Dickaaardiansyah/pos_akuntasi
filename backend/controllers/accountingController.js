@@ -17,12 +17,25 @@ exports.getExpenses = asyncHandler(async (req, res) => {
 
 exports.createExpense = asyncHandler(async (req, res) => {
   const expense = await accountingService.createExpense(req.body);
-  res.status(201).json({ success: true, data: expense, message: "Biaya operasional berhasil dicatat" });
+  res
+    .status(201)
+    .json({
+      success: true,
+      data: expense,
+      message: "Biaya operasional berhasil dicatat",
+    });
 });
 
 exports.updateExpense = asyncHandler(async (req, res) => {
-  const expense = await accountingService.updateExpense(req.params.id, req.body);
-  res.json({ success: true, data: expense, message: "Biaya operasional berhasil diperbarui" });
+  const expense = await accountingService.updateExpense(
+    req.params.id,
+    req.body,
+  );
+  res.json({
+    success: true,
+    data: expense,
+    message: "Biaya operasional berhasil diperbarui",
+  });
 });
 
 exports.deleteExpense = asyncHandler(async (req, res) => {
@@ -38,4 +51,24 @@ exports.getIncomeStatement = asyncHandler(async (req, res) => {
 exports.getMonthlyTrend = asyncHandler(async (req, res) => {
   const trend = await accountingService.monthlyTrend();
   res.json({ success: true, data: trend });
+});
+
+exports.getMultiYearIncomeStatement = asyncHandler(async (req, res) => {
+  const data = await accountingService.multiYearIncomeStatement(req.query);
+  res.json({ success: true, data });
+});
+
+exports.getQuarterlyIncomeStatement = asyncHandler(async (req, res) => {
+  const data = await accountingService.quarterlyIncomeStatement(req.query);
+  res.json({ success: true, data });
+});
+
+exports.getMultiPeriodIncomeStatement = asyncHandler(async (req, res) => {
+  const data = await accountingService.multiPeriodIncomeStatement(req.query);
+  res.json({ success: true, data });
+});
+
+exports.getComparisonIncomeStatement = asyncHandler(async (req, res) => {
+  const data = await accountingService.comparisonIncomeStatement(req.query);
+  res.json({ success: true, data });
 });

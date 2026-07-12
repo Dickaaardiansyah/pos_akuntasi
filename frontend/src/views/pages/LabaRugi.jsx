@@ -1,14 +1,34 @@
 // src/views/pages/LabaRugi.jsx
 // ─────────────────────────────────────────────────────────────────────────────
 // VIEW LAYER — Laporan Laba Rugi (Income Statement) & Biaya Operasional.
-// Fitur baru pengganti modul AI/Gas/OCR yang telah dicabut dari sistem.
+// Menyediakan 5 jenis laporan agar user mudah memilih laporan yang sesuai
+// kebutuhannya: Standar, Multi Year, Kuartal, Multi Periode, dan
+// Perbandingan Periode — meniru pola pemilihan laporan pada software
+// akuntansi (mis. Accurate/Jurnal).
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState } from "react";
+import toast from "react-hot-toast";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
-import { TrendingUp, TrendingDown, Plus, Trash2, Pencil, FileBarChart2 } from "lucide-react";
+import {
+  TrendingUp, TrendingDown, Plus, Trash2, Pencil, Printer, FileDown, FileSpreadsheet,
+  ChevronLeft, FileBarChart2, CalendarClock, CalendarDays, LineChart as LineChartIcon, GitCompareArrows,
+} from "lucide-react";
 import { useLabaRugiPresenter, EMPTY_EXPENSE_FORM } from "../../presenters/useLabaRugiPresenter";
 import { PageLoader, EmptyState, SectionHeader } from "../components/UI";
 import { formatRupiah, formatDate } from "../../utils/format";
+import {
+  printLabaRugiReport, exportLabaRugiPDF, exportLabaRugiExcel,
+  printMultiColumnLabaRugi, exportMultiColumnLabaRugiExcel,
+  printComparisonLabaRugi, exportComparisonLabaRugiExcel,
+} from "../../utils/printLabaRugi";
+
+const REPORT_ICONS = {
+  standard: FileBarChart2,
+  multiYear: CalendarClock,
+  quarterly: CalendarDays,
+  multiPeriod: LineChartIcon,
+  comparison: GitCompareArrows,
+};
 
 export default function LabaRugi() {
   const lr = useLabaRugiPresenter();
@@ -20,15 +40,12 @@ export default function LabaRugi() {
           <div className="page-title">Laporan Laba Rugi</div>
           <div className="page-subtitle">Analisis profitabilitas &amp; biaya operasional toko</div>
         </div>
+        {lr.tab === "statement" && lr.reportType && (
+          <ReportActions lr={lr} />
+        )}
       </div>
 
       <div className="page-body">
-        <div className="filter-bar">
-          <input type="date" className="form-input" value={lr.startDate} onChange={(e) => lr.setStartDate(e.target.value)} />
-          <span className="text-muted text-sm">s/d</span>
-          <input type="date" className="form-input" value={lr.endDate} onChange={(e) => lr.setEndDate(e.target.value)} />
-        </div>
-
         <div className="tab-nav">
           <button className={`tab-btn ${lr.tab === "statement" ? "active" : ""}`} onClick={() => lr.setTab("statement")}>
             <FileBarChart2 size={14} /> Laporan Laba Rugi
@@ -38,12 +55,379 @@ export default function LabaRugi() {
           </button>
         </div>
 
-        {lr.loading ? <PageLoader /> : (
+        {lr.tab === "expenses" ? (
+          <ExpensesTab lr={lr} />
+        ) : !lr.reportType ? (
+          <ReportPicker lr={lr} />
+        ) : (
           <>
-            {lr.tab === "statement" && <StatementTab lr={lr} />}
-            {lr.tab === "expenses" && <ExpensesTab lr={lr} />}
+            <button className="btn btn-ghost btn-sm mb-3" onClick={lr.backToPicker}>
+              <ChevronLeft size={14} /> Pilih jenis laporan lain
+            </button>
+            <ReportFilterBar lr={lr} />
+            {lr.loading ? <PageLoader /> : <ReportContent lr={lr} />}
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ── Pemilihan jenis laporan ─────────────────────────────────────────────────
+function ReportPicker({ lr }) {
+  return (
+    <div className="report-picker">
+      {lr.reportTypes.map((r) => {
+        const Icon = REPORT_ICONS[r.id] || FileBarChart2;
+        return (
+          <button key={r.id} className="report-picker__item" onClick={() => lr.selectReportType(r.id)}>
+            <span className="report-picker__icon"><Icon size={22} /></span>
+            <span className="report-picker__text">
+              <span className="report-picker__title">{r.title}</span>
+              <span className="report-picker__desc">{r.description}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Filter bar khusus per jenis laporan ─────────────────────────────────────
+function ReportFilterBar({ lr }) {
+  const t = lr.reportType;
+
+  if (t === "standard") {
+    return (
+      <div className="filter-bar">
+        <input type="date" className="form-input" value={lr.startDate} onChange={(e) => lr.setStartDate(e.target.value)} />
+        <span className="text-muted text-sm">s/d</span>
+        <input type="date" className="form-input" value={lr.endDate} onChange={(e) => lr.setEndDate(e.target.value)} />
+      </div>
+    );
+  }
+
+  if (t === "multiYear") {
+    return (
+      <div className="filter-bar">
+        <span className="text-muted text-sm">Tahun akhir</span>
+        <input
+          type="number" className="form-input" style={{ width: 100 }}
+          value={lr.multiYearEndYear}
+          onChange={(e) => lr.setMultiYearEndYear(Number(e.target.value) || lr.multiYearEndYear)}
+        />
+        <span className="text-muted text-sm">Jumlah tahun</span>
+        <select className="form-select" style={{ width: 90 }} value={lr.multiYearSpan} onChange={(e) => lr.setMultiYearSpan(Number(e.target.value))}>
+          {[2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} thn</option>)}
+        </select>
+      </div>
+    );
+  }
+
+  if (t === "quarterly") {
+    return (
+      <div className="filter-bar">
+        <span className="text-muted text-sm">Tahun</span>
+        <input
+          type="number" className="form-input" style={{ width: 100 }}
+          value={lr.quarterlyYear}
+          onChange={(e) => lr.setQuarterlyYear(Number(e.target.value) || lr.quarterlyYear)}
+        />
+      </div>
+    );
+  }
+
+  if (t === "multiPeriod") {
+    return (
+      <div className="filter-bar">
+        <input type="date" className="form-input" value={lr.multiPeriodStart} onChange={(e) => lr.setMultiPeriodStart(e.target.value)} />
+        <span className="text-muted text-sm">s/d</span>
+        <input type="date" className="form-input" value={lr.multiPeriodEnd} onChange={(e) => lr.setMultiPeriodEnd(e.target.value)} />
+      </div>
+    );
+  }
+
+  if (t === "comparison") {
+    return (
+      <div className="filter-bar flex-col items-start gap-2">
+        <div className="flex gap-2 items-center">
+          <span className="text-muted text-sm" style={{ width: 70 }}>Periode 1</span>
+          <input type="date" className="form-input" value={lr.period1Start} onChange={(e) => lr.setPeriod1Start(e.target.value)} />
+          <span className="text-muted text-sm">s/d</span>
+          <input type="date" className="form-input" value={lr.period1End} onChange={(e) => lr.setPeriod1End(e.target.value)} />
+        </div>
+        <div className="flex gap-2 items-center">
+          <span className="text-muted text-sm" style={{ width: 70 }}>Periode 2</span>
+          <input type="date" className="form-input" value={lr.period2Start} onChange={(e) => lr.setPeriod2Start(e.target.value)} />
+          <span className="text-muted text-sm">s/d</span>
+          <input type="date" className="form-input" value={lr.period2End} onChange={(e) => lr.setPeriod2End(e.target.value)} />
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+// ── Tombol cetak / ekspor, menyesuaikan jenis laporan aktif ────────────────
+function ReportActions({ lr }) {
+  const t = lr.reportType;
+
+  function handlePrint() {
+    if (t === "standard" && lr.statement) {
+      printLabaRugiReport(lr.statement, lr.storeSettings);
+    } else if (t === "multiYear" && lr.multiYearReport) {
+      const r = lr.multiYearReport;
+      printMultiColumnLabaRugi({
+        title: "Laba/Rugi (Multi Year)",
+        periodLabel: `per ${r.end_year}`,
+        columns: [...r.periods, { label: "Total", summary: r.total }],
+        storeSettings: lr.storeSettings,
+      });
+    } else if (t === "quarterly" && lr.quarterlyReport) {
+      const r = lr.quarterlyReport;
+      printMultiColumnLabaRugi({
+        title: "Laba/Rugi (Kuartal)",
+        periodLabel: `Tahun ${r.year}`,
+        columns: [...r.periods, { label: "Total", summary: r.total }],
+        storeSettings: lr.storeSettings,
+      });
+    } else if (t === "multiPeriod" && lr.multiPeriodReport) {
+      const r = lr.multiPeriodReport;
+      printMultiColumnLabaRugi({
+        title: "Laba/Rugi (Multi Periode)",
+        periodLabel: `Tanggal ${formatDate(r.period.startDate)} - ${formatDate(r.period.endDate)}`,
+        columns: [...r.periods, { label: "Total", summary: r.total }],
+        storeSettings: lr.storeSettings,
+      });
+    } else if (t === "comparison" && lr.comparisonReport) {
+      printComparisonLabaRugi({ ...lr.comparisonReport, storeSettings: lr.storeSettings });
+    }
+  }
+
+  async function handleExportExcel() {
+    try {
+      if (t === "standard" && lr.statement) {
+        await exportLabaRugiExcel(lr.statement, lr.storeSettings);
+      } else if (t === "multiYear" && lr.multiYearReport) {
+        const r = lr.multiYearReport;
+        await exportMultiColumnLabaRugiExcel({
+          title: "Laba/Rugi (Multi Year)", periodLabel: `per ${r.end_year}`,
+          columns: [...r.periods, { label: "Total", summary: r.total }],
+          storeSettings: lr.storeSettings, filename: `Laba_Rugi_Multi_Year_${r.end_year}.xlsx`,
+        });
+      } else if (t === "quarterly" && lr.quarterlyReport) {
+        const r = lr.quarterlyReport;
+        await exportMultiColumnLabaRugiExcel({
+          title: "Laba/Rugi (Kuartal)", periodLabel: `Tahun ${r.year}`,
+          columns: [...r.periods, { label: "Total", summary: r.total }],
+          storeSettings: lr.storeSettings, filename: `Laba_Rugi_Kuartal_${r.year}.xlsx`,
+        });
+      } else if (t === "multiPeriod" && lr.multiPeriodReport) {
+        const r = lr.multiPeriodReport;
+        await exportMultiColumnLabaRugiExcel({
+          title: "Laba/Rugi (Multi Periode)", periodLabel: `${r.period.startDate} s/d ${r.period.endDate}`,
+          columns: [...r.periods, { label: "Total", summary: r.total }],
+          storeSettings: lr.storeSettings, filename: `Laba_Rugi_Multi_Periode.xlsx`,
+        });
+      } else if (t === "comparison" && lr.comparisonReport) {
+        await exportComparisonLabaRugiExcel({ ...lr.comparisonReport, storeSettings: lr.storeSettings });
+      }
+    } catch {
+      toast.error("Gagal membuat Excel");
+    }
+  }
+
+  return (
+    <div className="flex gap-2">
+      <button className="btn btn-ghost btn-sm" onClick={handlePrint}>
+        <Printer size={14} /> Cetak
+      </button>
+      {t === "standard" && (
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={async () => {
+            try { await exportLabaRugiPDF(lr.statement, lr.storeSettings); }
+            catch { toast.error("Gagal membuat PDF"); }
+          }}
+        >
+          <FileDown size={14} /> Export PDF
+        </button>
+      )}
+      <button className="btn btn-ghost btn-sm" onClick={handleExportExcel}>
+        <FileSpreadsheet size={14} /> Export Excel
+      </button>
+    </div>
+  );
+}
+
+// ── Konten laporan, sesuai jenis yang aktif ────────────────────────────────
+function ReportContent({ lr }) {
+  const t = lr.reportType;
+  if (t === "standard") return <StatementTab lr={lr} />;
+  if (t === "multiYear" && lr.multiYearReport) {
+    const r = lr.multiYearReport;
+    return (
+      <MultiColumnStatement
+        title={`Laba/Rugi (Multi Year)`}
+        subtitle={`per ${r.end_year} · ${r.years} tahun terakhir`}
+        columns={[...r.periods, { label: "Total", summary: r.total }]}
+      />
+    );
+  }
+  if (t === "quarterly" && lr.quarterlyReport) {
+    const r = lr.quarterlyReport;
+    return (
+      <MultiColumnStatement
+        title={`Laba/Rugi (Kuartal)`}
+        subtitle={`Tahun ${r.year}`}
+        columns={[...r.periods, { label: "Total", summary: r.total }]}
+      />
+    );
+  }
+  if (t === "multiPeriod" && lr.multiPeriodReport) {
+    const r = lr.multiPeriodReport;
+    return (
+      <MultiColumnStatement
+        title={`Laba/Rugi (Multi Periode)`}
+        subtitle={`${formatDate(r.period.startDate)} – ${formatDate(r.period.endDate)}`}
+        columns={[...r.periods, { label: "Total", summary: r.total }]}
+      />
+    );
+  }
+  if (t === "comparison" && lr.comparisonReport) {
+    return <ComparisonStatement report={lr.comparisonReport} />;
+  }
+  return <PageLoader />;
+}
+
+// ── Baris ringkasan generik untuk laporan multi-kolom & perbandingan ──────
+const SUMMARY_ROWS = [
+  { type: "section", label: "PENDAPATAN" },
+  { type: "value", label: "Jumlah Pendapatan", key: "net_sales" },
+  { type: "section", label: "BEBAN POKOK PENJUALAN" },
+  { type: "value", label: "Jumlah Beban Pokok Penjualan", key: "total_cogs" },
+  { type: "subtotal", label: "LABA KOTOR", key: "gross_profit" },
+  { type: "section", label: "BEBAN OPERASIONAL" },
+  { type: "value", label: "Jumlah Beban Operasional", key: "operating_expenses_total" },
+  { type: "subtotal", label: "PENDAPATAN OPERASIONAL", key: "operating_profit" },
+  { type: "section", label: "PENDAPATAN DAN BEBAN NON OPERASIONAL" },
+  { type: "label", label: "Pendapatan Non Operasional" },
+  { type: "value", label: "Jumlah Pendapatan Non Operasional", key: "non_operational_revenue", indent: true },
+  { type: "label", label: "Beban Non Operasional" },
+  { type: "value", label: "Jumlah Beban Non Operasional", key: "non_operational_expense", indent: true },
+  { type: "subtotal", label: "Jumlah Pendapatan dan Beban Non Operasional", key: "non_operational_net" },
+  { type: "total", label: "LABA BERSIH", key: "net_profit" },
+];
+
+function fmtSigned(v) {
+  const n = Number(v || 0);
+  return n < 0 ? `(${formatRupiah(Math.abs(n))})` : formatRupiah(n);
+}
+
+function MultiColumnStatement({ title, subtitle, columns }) {
+  return (
+    <div className="card">
+      <SectionHeader title={title} subtitle={subtitle} />
+      <div className="table-container">
+        <table className="statement-table">
+          <thead>
+            <tr>
+              <th>Deskripsi</th>
+              {columns.map((c) => <th key={c.label} className="text-right">{c.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {SUMMARY_ROWS.map((row, i) => {
+              if (row.type === "section") {
+                return (
+                  <tr key={i} className="statement-table__section">
+                    <td colSpan={columns.length + 1}>{row.label}</td>
+                  </tr>
+                );
+              }
+              if (row.type === "label") {
+                return (
+                  <tr key={i} className="statement-table__indent">
+                    <td>{row.label}</td>
+                    {columns.map((c) => <td key={c.label}></td>)}
+                  </tr>
+                );
+              }
+              return (
+                <tr
+                  key={i}
+                  className={[
+                    row.indent ? "statement-table__indent" : "",
+                    row.type === "subtotal" ? "statement-table__subtotal" : "",
+                    row.type === "total" ? "statement-table__total" : "",
+                  ].filter(Boolean).join(" ")}
+                >
+                  <td>{row.label}</td>
+                  {columns.map((c) => (
+                    <td key={c.label} className="text-right font-mono">{fmtSigned(c.summary?.[row.key])}</td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ComparisonStatement({ report }) {
+  const { period1, period2, variance } = report;
+  return (
+    <div className="card">
+      <SectionHeader title="Laba/Rugi (Perbandingan Periode)" subtitle={`${period1.label}  dan  ${period2.label}`} />
+      <div className="table-container">
+        <table className="statement-table">
+          <thead>
+            <tr>
+              <th>Deskripsi</th>
+              <th className="text-right">{period1.label}</th>
+              <th className="text-right">{period2.label}</th>
+              <th className="text-right">Variance</th>
+              <th className="text-right">% Var.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {SUMMARY_ROWS.map((row, i) => {
+              if (row.type === "section") {
+                return <tr key={i} className="statement-table__section"><td colSpan={5}>{row.label}</td></tr>;
+              }
+              if (row.type === "label") {
+                return (
+                  <tr key={i} className="statement-table__indent">
+                    <td>{row.label}</td><td></td><td></td><td></td><td></td>
+                  </tr>
+                );
+              }
+              const v1 = period1.summary?.[row.key];
+              const v2 = period2.summary?.[row.key];
+              const varr = variance?.[row.key] || { diff: 0, pct: 0 };
+              const varPositive = varr.diff >= 0;
+              return (
+                <tr
+                  key={i}
+                  className={[
+                    row.indent ? "statement-table__indent" : "",
+                    row.type === "subtotal" ? "statement-table__subtotal" : "",
+                    row.type === "total" ? "statement-table__total" : "",
+                  ].filter(Boolean).join(" ")}
+                >
+                  <td>{row.label}</td>
+                  <td className="text-right font-mono">{fmtSigned(v1)}</td>
+                  <td className="text-right font-mono">{fmtSigned(v2)}</td>
+                  <td className={`text-right font-mono ${varPositive ? "text-success" : "text-danger"}`}>{fmtSigned(varr.diff)}</td>
+                  <td className={`text-right font-mono ${varPositive ? "text-success" : "text-danger"}`}>{varr.pct}%</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -166,6 +550,12 @@ function ExpensesTab({ lr }) {
 
   return (
     <div>
+      <div className="filter-bar">
+        <input type="date" className="form-input" value={lr.startDate} onChange={(e) => lr.setStartDate(e.target.value)} />
+        <span className="text-muted text-sm">s/d</span>
+        <input type="date" className="form-input" value={lr.endDate} onChange={(e) => lr.setEndDate(e.target.value)} />
+      </div>
+
       <SectionHeader
         title={`Biaya Operasional (Total: ${formatRupiah(totalExpense)})`}
         subtitle="Sewa, gaji, listrik, dan biaya lain di luar HPP"

@@ -3,6 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, ShoppingCart, Package, Receipt, FileBarChart2,
   Truck, FileSpreadsheet, Settings as SettingsIcon, Store, LogOut,
+  ClipboardCheck, ArrowLeftRight,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
@@ -15,6 +16,8 @@ const NAV_SECTIONS = [
       { to: "/produk", icon: Package, label: "Produk" },
       { to: "/transaksi", icon: Receipt, label: "Riwayat Transaksi" },
       { to: "/pembelian", icon: Truck, label: "Pembelian Stok" },
+      { to: "/stock-opname", icon: ClipboardCheck, label: "Stock Opname" },
+      { to: "/mutasi-stok", icon: ArrowLeftRight, label: "Mutasi Stok" },
     ],
   },
   {

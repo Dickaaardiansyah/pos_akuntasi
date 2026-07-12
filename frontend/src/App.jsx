@@ -15,6 +15,8 @@ import Reports from "./views/pages/Reports";
 import Purchase from "./views/pages/Purchase";
 import Settings from "./views/pages/Settings";
 import LabaRugi from "./views/pages/LabaRugi";
+import StockOpname from "./views/pages/StockOpname";
+import StockMutation from "./views/pages/StockMutation";
 import { PageLoader } from "./views/components/UI";
 
 function PrivateLayout({ children }) {
@@ -49,6 +51,8 @@ function AppRoutes() {
       <Route path="/transaksi" element={<PrivateLayout><Transactions /></PrivateLayout>} />
       <Route path="/laporan" element={<PrivateLayout><Reports /></PrivateLayout>} />
       <Route path="/pembelian" element={<PrivateLayout><Purchase /></PrivateLayout>} />
+      <Route path="/stock-opname" element={<PrivateLayout><StockOpname /></PrivateLayout>} />
+      <Route path="/mutasi-stok" element={<PrivateLayout><StockMutation /></PrivateLayout>} />
       <Route path="/laba-rugi" element={<PrivateLayout><LabaRugi /></PrivateLayout>} />
       <Route path="/pengaturan" element={<PrivateLayout><Settings /></PrivateLayout>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
