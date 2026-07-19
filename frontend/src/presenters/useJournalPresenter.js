@@ -1,0 +1,280 @@
+// src/presenters/useJournalPresenter.js
+// ─────────────────────────────────────────────────────────────────────────────
+// PRESENTER LAYER — menghubungkan View (Journal.jsx) dengan Model
+// (journalModel). Menangani 4 sub-halaman: Chart of Accounts, Jurnal Umum
+// (riwayat + input manual), Buku Besar (per akun), dan Neraca Saldo.
+// ─────────────────────────────────────────────────────────────────────────────
+import { useState, useEffect, useCallback } from "react";
+import toast from "react-hot-toast";
+import { journalModel } from "../models/journalModel";
+import { useAuth } from "../context/AuthContext";
+
+function today() {
+  return new Date().toISOString().split("T")[0];
+}
+
+export function useJournalPresenter() {
+  const [tab, setTab] = useState("jurnal"); // coa | jurnal | buku-besar | neraca
+
+  // ─── Chart of Accounts ────────────────────────────────────────────────
+  const [accounts, setAccounts] = useState([]);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+
+  const loadAccounts = useCallback(async () => {
+    setAccountsLoading(true);
+    try {
+      const res = await journalModel.getAccounts();
+      setAccounts(res.data);
+    } catch {
+      toast.error("Gagal memuat Chart of Accounts");
+    } finally {
+      setAccountsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAccounts();
+  }, [loadAccounts]);
+
+  async function createAccount(payload) {
+    try {
+      await journalModel.createAccount(payload);
+      toast.success("Akun berhasil dibuat");
+      loadAccounts();
+      return true;
+    } catch (e) {
+      toast.error(e.message);
+      return false;
+    }
+  }
+
+  // ─── Jurnal Umum ─────────────────────────────────────────────────────────
+  const [entries, setEntries] = useState([]);
+  const [entriesTotal, setEntriesTotal] = useState(0);
+  const [entriesPage, setEntriesPage] = useState(1);
+  const [entriesLoading, setEntriesLoading] = useState(true);
+  const [referenceTypeFilter, setReferenceTypeFilter] = useState("");
+  const [selectedEntry, setSelectedEntry] = useState(null);
+
+  const loadEntries = useCallback(async () => {
+    setEntriesLoading(true);
+    try {
+      const res = await journalModel.getEntries({
+        page: entriesPage,
+        limit: 20,
+        reference_type: referenceTypeFilter || undefined,
+      });
+      setEntries(res.data);
+      setEntriesTotal(res.total);
+    } catch {
+      toast.error("Gagal memuat jurnal umum");
+    } finally {
+      setEntriesLoading(false);
+    }
+  }, [entriesPage, referenceTypeFilter]);
+
+  useEffect(() => {
+    if (tab === "jurnal") loadEntries();
+  }, [tab, loadEntries]);
+
+  async function viewEntryDetail(id) {
+    try {
+      const res = await journalModel.getEntryDetail(id);
+      setSelectedEntry(res.data);
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
+
+  async function deleteEntry(id) {
+    try {
+      await journalModel.deleteEntry(id);
+      toast.success("Jurnal dihapus");
+      loadEntries();
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
+
+  // ─── Input Jurnal Manual ─────────────────────────────────────────────────
+  const { user } = useAuth();
+  const [manualDate, setManualDate] = useState(today());
+  const [manualDescription, setManualDescription] = useState("");
+  const [manualLines, setManualLines] = useState([
+    { account_code: "", debit: "", credit: "", description: "" },
+    { account_code: "", debit: "", credit: "", description: "" },
+  ]);
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+
+  function addManualLine() {
+    setManualLines((prev) => [
+      ...prev,
+      { account_code: "", debit: "", credit: "", description: "" },
+    ]);
+  }
+
+  function updateManualLine(index, field, value) {
+    setManualLines((prev) =>
+      prev.map((l, i) => (i === index ? { ...l, [field]: value } : l)),
+    );
+  }
+
+  function removeManualLine(index) {
+    setManualLines((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  const manualTotalDebit = manualLines.reduce(
+    (s, l) => s + (Number(l.debit) || 0),
+    0,
+  );
+  const manualTotalCredit = manualLines.reduce(
+    (s, l) => s + (Number(l.credit) || 0),
+    0,
+  );
+  const manualIsBalanced =
+    Math.abs(manualTotalDebit - manualTotalCredit) < 0.01 &&
+    manualTotalDebit > 0;
+
+  async function submitManualEntry() {
+    if (!manualDate) {
+      toast.error("Tanggal jurnal wajib diisi");
+      return false;
+    }
+    if (!manualIsBalanced) {
+      toast.error(
+        "Jurnal belum balance — total debit harus sama dengan total kredit",
+      );
+      return false;
+    }
+    setManualSubmitting(true);
+    try {
+      await journalModel.createManualEntry({
+        entry_date: manualDate,
+        description: manualDescription,
+        created_by: user?.name || "Admin",
+        lines: manualLines
+          .filter((l) => Number(l.debit) > 0 || Number(l.credit) > 0)
+          .map((l) => ({
+            account_code: l.account_code,
+            debit: Number(l.debit) || 0,
+            credit: Number(l.credit) || 0,
+            description: l.description,
+          })),
+      });
+      toast.success("Jurnal manual berhasil diposting");
+      setManualDescription("");
+      setManualLines([
+        { account_code: "", debit: "", credit: "", description: "" },
+        { account_code: "", debit: "", credit: "", description: "" },
+      ]);
+      loadEntries();
+      return true;
+    } catch (e) {
+      toast.error(e.message);
+      return false;
+    } finally {
+      setManualSubmitting(false);
+    }
+  }
+
+  // ─── Buku Besar ──────────────────────────────────────────────────────────
+  const [ledgerAccountCode, setLedgerAccountCode] = useState("");
+  const [ledgerStartDate, setLedgerStartDate] = useState("");
+  const [ledgerEndDate, setLedgerEndDate] = useState(today());
+  const [ledger, setLedger] = useState(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+
+  async function loadLedger() {
+    if (!ledgerAccountCode) {
+      toast.error("Pilih akun terlebih dahulu");
+      return;
+    }
+    setLedgerLoading(true);
+    try {
+      const res = await journalModel.getLedger({
+        account_code: ledgerAccountCode,
+        start_date: ledgerStartDate || undefined,
+        end_date: ledgerEndDate || undefined,
+      });
+      setLedger(res.data);
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setLedgerLoading(false);
+    }
+  }
+
+  // ─── Neraca Saldo ────────────────────────────────────────────────────────
+  const [trialBalanceDate, setTrialBalanceDate] = useState(today());
+  const [trialBalance, setTrialBalance] = useState(null);
+  const [trialBalanceLoading, setTrialBalanceLoading] = useState(true);
+
+  const loadTrialBalance = useCallback(async () => {
+    setTrialBalanceLoading(true);
+    try {
+      const res = await journalModel.getTrialBalance({
+        as_of_date: trialBalanceDate || undefined,
+      });
+      setTrialBalance(res.data);
+    } catch {
+      toast.error("Gagal memuat neraca saldo");
+    } finally {
+      setTrialBalanceLoading(false);
+    }
+  }, [trialBalanceDate]);
+
+  useEffect(() => {
+    if (tab === "neraca") loadTrialBalance();
+  }, [tab, loadTrialBalance]);
+
+  return {
+    tab,
+    setTab,
+
+    accounts,
+    accountsLoading,
+    createAccount,
+    reloadAccounts: loadAccounts,
+
+    entries,
+    entriesTotal,
+    entriesPage,
+    setEntriesPage,
+    entriesLoading,
+    referenceTypeFilter,
+    setReferenceTypeFilter,
+    selectedEntry,
+    setSelectedEntry,
+    viewEntryDetail,
+    deleteEntry,
+
+    manualDate,
+    setManualDate,
+    manualDescription,
+    setManualDescription,
+    manualLines,
+    addManualLine,
+    updateManualLine,
+    removeManualLine,
+    manualTotalDebit,
+    manualTotalCredit,
+    manualIsBalanced,
+    manualSubmitting,
+    submitManualEntry,
+
+    ledgerAccountCode,
+    setLedgerAccountCode,
+    ledgerStartDate,
+    setLedgerStartDate,
+    ledgerEndDate,
+    setLedgerEndDate,
+    ledger,
+    ledgerLoading,
+    loadLedger,
+
+    trialBalanceDate,
+    setTrialBalanceDate,
+    trialBalance,
+    trialBalanceLoading,
+  };
+}

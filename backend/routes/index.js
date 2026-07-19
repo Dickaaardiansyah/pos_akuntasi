@@ -10,5 +10,7 @@ router.use(require("./settings.routes"));
 router.use(require("./accounting.routes"));
 router.use(require("./stockOpname.routes"));
 router.use(require("./stockMutation.routes"));
+router.use(require("./cashRegister.routes"));
+router.use(require("./journal.routes"));
 
 module.exports = router;

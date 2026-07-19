@@ -13,6 +13,7 @@
 //   - comparison    → Laba/Rugi (Perbandingan Periode): 2 periode + variance
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { accountingModel } from "../models/accountingModel";
 import { settingsModel } from "../models/settingsModel";
@@ -65,9 +66,16 @@ export const REPORT_TYPES = [
   },
 ];
 
+const VALID_REPORT_TYPES = REPORT_TYPES.map((r) => r.id);
+
 export function useLabaRugiPresenter() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialType = VALID_REPORT_TYPES.includes(searchParams.get("type"))
+    ? searchParams.get("type")
+    : null;
+
   const [tab, setTab] = useState("statement"); // statement | expenses
-  const [reportType, setReportType] = useState(null); // null = tampilkan pemilihan laporan
+  const [reportType, setReportType] = useState(initialType); // null = tampilkan pemilihan laporan
 
   // ── Parameter tiap jenis laporan (independen agar tidak saling menimpa) ──
   const [startDate, setStartDate] = useState(firstDayOfThisMonth()); // standard
@@ -196,9 +204,11 @@ export function useLabaRugiPresenter() {
 
   function selectReportType(id) {
     setReportType(id);
+    setSearchParams({ type: id });
   }
   function backToPicker() {
     setReportType(null);
+    setSearchParams({});
   }
 
   async function createExpense(payload) {

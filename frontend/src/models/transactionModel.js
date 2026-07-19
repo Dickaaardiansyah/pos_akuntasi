@@ -6,5 +6,7 @@ export const transactionModel = {
   list: (params) => httpClient.get("/transactions", params),
   getById: (id) => httpClient.get(`/transactions/${id}`),
   getSalesReport: (params) => httpClient.get("/reports/sales", params),
+  getProductProfitReport: (params) =>
+    httpClient.get("/reports/product-profit", params),
   getDashboardSummary: () => httpClient.get("/dashboard/summary"),
 };

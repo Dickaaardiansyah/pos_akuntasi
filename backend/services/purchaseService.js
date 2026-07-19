@@ -5,6 +5,7 @@
 const purchaseModel = require("../models/purchaseModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { toLocalDatetime, defaultDateRange } = require("./transactionService");
+const journalService = require("./journalService");
 
 function generatePurchaseCode() {
   const now = new Date();
@@ -21,7 +22,12 @@ const purchaseService = {
 
   async createSupplier({ name, phone, address, notes }) {
     if (!name) throw new ValidationError("Nama supplier wajib diisi");
-    const result = await purchaseModel.createSupplier({ name, phone, address, notes });
+    const result = await purchaseModel.createSupplier({
+      name,
+      phone,
+      address,
+      notes,
+    });
     return purchaseModel.findSupplierById(result.insertId);
   },
 
@@ -29,7 +35,11 @@ const purchaseService = {
     const existing = await purchaseModel.findSupplierById(id);
     if (!existing) throw new NotFoundError("Supplier tidak ditemukan");
     await purchaseModel.updateSupplier(id, existing, {
-      name: patch.name, phone: patch.phone, address: patch.address, notes: patch.notes, isActive: patch.is_active,
+      name: patch.name,
+      phone: patch.phone,
+      address: patch.address,
+      notes: patch.notes,
+      isActive: patch.is_active,
     });
     return purchaseModel.findSupplierById(id);
   },
@@ -39,24 +49,53 @@ const purchaseService = {
   },
 
   async recordPurchase(payload) {
-    const { items, supplier_id, supplier_name, purchase_date, notes, recorded_by } = payload;
-    if (!items || items.length === 0) throw new ValidationError("Tidak ada produk dalam pembelian");
+    const {
+      items,
+      supplier_id,
+      supplier_name,
+      purchase_date,
+      notes,
+      recorded_by,
+      nota_url,
+      nota_original_name,
+    } = payload;
+    if (!items || items.length === 0)
+      throw new ValidationError("Tidak ada produk dalam pembelian");
 
     const occurredAt = toLocalDatetime();
-    return purchaseModel.createPurchase({
-      items, supplierId: supplier_id, supplierName: supplier_name,
+    const purchase = await purchaseModel.createPurchase({
+      items,
+      supplierId: supplier_id,
+      supplierName: supplier_name,
       purchaseCode: generatePurchaseCode(),
       purchaseDate: purchase_date || occurredAt.slice(0, 10),
-      notes, recordedBy: recorded_by, occurredAt,
+      notes,
+      recordedBy: recorded_by,
+      occurredAt,
+      notaUrl: nota_url || null,
+      notaOriginalName: nota_original_name || null,
     });
+
+    // Posting jurnal otomatis (Dr Persediaan, Cr Kas). Best-effort — lihat
+    // catatan desain di services/journalService.js.
+    try {
+      await journalService.postPurchaseJournal(purchase);
+    } catch (journalError) {
+      console.error("Gagal posting jurnal pembelian:", journalError.message);
+    }
+
+    return purchase;
   },
 
   async list({ start_date, end_date, supplier_id, page = 1, limit = 50 }) {
     const parsedLimit = parseInt(limit);
     const parsedPage = parseInt(page);
     const { total, rows } = await purchaseModel.findAll({
-      startDate: start_date, endDate: end_date, supplierId: supplier_id,
-      limit: parsedLimit, offset: (parsedPage - 1) * parsedLimit,
+      startDate: start_date,
+      endDate: end_date,
+      supplierId: supplier_id,
+      limit: parsedLimit,
+      offset: (parsedPage - 1) * parsedLimit,
     });
     return { data: rows, total, page: parsedPage, limit: parsedLimit };
   },
@@ -76,23 +115,53 @@ const purchaseService = {
       purchaseModel.reportTopProducts(startDate, endDate),
       purchaseModel.reportPerSupplier(startDate, endDate),
     ]);
-    return { summary, periodData, topProducts, perSupplier, startDate, endDate, period };
+    return {
+      summary,
+      periodData,
+      topProducts,
+      perSupplier,
+      startDate,
+      endDate,
+      period,
+    };
+  },
+
+  async expiredReport({ start_date, end_date, status, threshold_days = 30 }) {
+    const thresholdDays = Number(threshold_days) || 30;
+    const [items, summary] = await Promise.all([
+      purchaseModel.reportExpiredItems({
+        startDate: start_date,
+        endDate: end_date,
+        status,
+        thresholdDays,
+      }),
+      purchaseModel.reportExpiredSummary({
+        startDate: start_date,
+        endDate: end_date,
+        thresholdDays,
+      }),
+    ]);
+    return { items, summary, thresholdDays };
   },
 
   async dashboard() {
-    const [thisMonth, lastMonth, recentPurchases, topProductsMonth] = await Promise.all([
-      purchaseModel.dashboardThisMonth(),
-      purchaseModel.dashboardLastMonth(),
-      purchaseModel.dashboardRecent(),
-      purchaseModel.dashboardTopProductsThisMonth(),
-    ]);
+    const [thisMonth, lastMonth, recentPurchases, topProductsMonth] =
+      await Promise.all([
+        purchaseModel.dashboardThisMonth(),
+        purchaseModel.dashboardLastMonth(),
+        purchaseModel.dashboardRecent(),
+        purchaseModel.dashboardTopProductsThisMonth(),
+      ]);
     return { thisMonth, lastMonth, recentPurchases, topProductsMonth };
   },
 
   async deletePurchase(id) {
     const purchase = await purchaseModel.findById(id);
     if (!purchase) throw new NotFoundError("Pembelian tidak ditemukan");
-    if (purchase.status === "confirmed") throw new ValidationError("Pembelian yang sudah dikonfirmasi tidak dapat dihapus");
+    if (purchase.status === "confirmed")
+      throw new ValidationError(
+        "Pembelian yang sudah dikonfirmasi tidak dapat dihapus",
+      );
     await purchaseModel.deletePurchase(id);
   },
 };

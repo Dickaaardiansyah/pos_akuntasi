@@ -10,7 +10,7 @@
   flex-direction: column;
   overflow: hidden;
   flex-shrink: 0;
-  z-index: 100;
+  z-index: 200;
 }
 
 .sidebar-logo {
@@ -92,9 +92,59 @@
 .page-subtitle { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
 .page-body { padding: 20px 28px 28px; }
 
-.sidebar-open { transform: translateX(0) !important; }
+/* ── Topbar mobile (hamburger + judul) — tersembunyi di desktop ───────────── */
+.mobile-topbar {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 120;
+  flex-shrink: 0;
+}
 
+.mobile-menu-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: var(--transition);
+}
+.mobile-menu-btn:hover { background: var(--bg-card); }
+
+.mobile-topbar__title { font-weight: 800; font-size: 15px; color: var(--text-primary); }
+.mobile-topbar__title span { color: var(--accent-blue); }
+
+/* Backdrop gelap saat sidebar terbuka di mobile */
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 150;
+}
+
+/* ── Responsive: sidebar jadi drawer di layar sempit ───────────────────────── */
 @media (max-width: 768px) {
-  .sidebar { position: fixed; left: -240px; top: 0; bottom: 0; z-index: 200; transition: left 0.3s ease; box-shadow: var(--shadow); }
+  .mobile-topbar { display: flex; }
+
+  .sidebar {
+    position: fixed;
+    left: calc(-1 * var(--sidebar-width));
+    top: 0;
+    bottom: 0;
+    transition: left 0.3s ease;
+    box-shadow: var(--shadow);
+  }
+
   .sidebar-open { left: 0 !important; }
 }

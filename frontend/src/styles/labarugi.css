@@ -62,6 +62,7 @@
 
 .text-success { color: var(--accent-green); }
 .text-danger { color: var(--accent-red); }
+.text-warning { color: var(--accent-orange); }
 
 .statement { max-width: 640px; }
 .statement-row {
@@ -95,4 +96,6 @@
 .expense-category-bar__track { flex: 1; height: 8px; border-radius: 100px; background: var(--bg-primary); overflow: hidden; }
 .expense-category-bar__fill { height: 100%; background: var(--accent-orange); border-radius: 100px; }
 .expense-category-bar__label { font-size: 12px; color: var(--text-secondary); width: 130px; flex-shrink: 0; }
-.expense-category-bar__value { font-size: 12px; font-family: 'JetBrains Mono', monospace; width: 110px; text-align: right; flex-shrink: 0; }
+
+/* Chip grup filter cepat rentang tanggal (mis. Laporan Laba per Produk) */
+.quick-range-group { display: flex; gap: 8px; flex-wrap: wrap; }

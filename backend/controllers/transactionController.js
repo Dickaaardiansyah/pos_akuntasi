@@ -4,7 +4,9 @@ const { transactionService } = require("../services/transactionService");
 
 exports.createTransaction = asyncHandler(async (req, res) => {
   const result = await transactionService.checkout(req.body);
-  res.status(201).json({ success: true, data: result, message: "Transaksi berhasil" });
+  res
+    .status(201)
+    .json({ success: true, data: result, message: "Transaksi berhasil" });
 });
 
 exports.getAllTransactions = asyncHandler(async (req, res) => {
@@ -19,6 +21,11 @@ exports.getTransactionById = asyncHandler(async (req, res) => {
 
 exports.getSalesReport = asyncHandler(async (req, res) => {
   const report = await transactionService.salesReport(req.query);
+  res.json({ success: true, data: report });
+});
+
+exports.getProductProfitReport = asyncHandler(async (req, res) => {
+  const report = await transactionService.productProfitReport(req.query);
   res.json({ success: true, data: report });
 });
 

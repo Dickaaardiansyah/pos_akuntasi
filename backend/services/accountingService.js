@@ -13,6 +13,7 @@ const productModel = require("../models/productModel");
 const settingModel = require("../models/settingModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { defaultDateRange } = require("./transactionService");
+const journalService = require("./journalService");
 
 const EXPENSE_CATEGORIES = [
   { id: "sewa", label: "Sewa Tempat" },
@@ -177,7 +178,20 @@ const accountingService = {
       amount,
       recordedBy: payload.recorded_by,
     });
-    return accountingModel.findExpenseById(result.insertId);
+    const expense = await accountingModel.findExpenseById(result.insertId);
+
+    // Posting jurnal otomatis (Dr Beban sesuai kategori, Cr Kas). Best-effort
+    // — lihat catatan desain di services/journalService.js.
+    try {
+      await journalService.postExpenseJournal(expense);
+    } catch (journalError) {
+      console.error(
+        "Gagal posting jurnal biaya operasional:",
+        journalError.message,
+      );
+    }
+
+    return expense;
   },
 
   async updateExpense(id, payload) {

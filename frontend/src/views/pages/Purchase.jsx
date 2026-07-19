@@ -1,6 +1,6 @@
 // src/views/pages/Purchase.jsx
 import { useState } from "react";
-import { Plus, Trash2, Eye, X, Truck } from "lucide-react";
+import { Plus, Trash2, Eye, X, Truck, Paperclip, FileText } from "lucide-react";
 import { usePurchasePresenter, usePurchaseFormPresenter } from "../../presenters/usePurchasePresenter";
 import { purchaseModel } from "../../models/purchaseModel";
 import { PageLoader, EmptyState, SearchInput, Pagination } from "../components/UI";
@@ -12,6 +12,9 @@ const TABS = [
   { id: "new", label: "Pembelian Baru" },
   { id: "suppliers", label: "Supplier" },
 ];
+
+const MAX_NOTA_SIZE = 5 * 1024 * 1024;
+const ALLOWED_NOTA_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
 export default function Purchase() {
   const pu = usePurchasePresenter();
@@ -50,6 +53,14 @@ export default function Purchase() {
               <div className="statement-row"><span>Kode</span><span className="font-mono">{pu.selected.purchase_code}</span></div>
               <div className="statement-row"><span>Tanggal</span><span>{formatDate(pu.selected.purchase_date)}</span></div>
               <div className="statement-row"><span>Supplier</span><span>{pu.selected.supplier_name || pu.selected.supplier_name_ref || "-"}</span></div>
+              {pu.selected.nota_url && (
+                <div className="statement-row">
+                  <span>Nota Supplier</span>
+                  <a className="purchase-nota-preview" href={pu.selected.nota_url} target="_blank" rel="noreferrer">
+                    <FileText size={14} /> Lihat file
+                  </a>
+                </div>
+              )}
               <div className="divider" />
               {pu.selected.items?.map((item) => (
                 <div key={item.id} className="statement-row">
@@ -76,7 +87,7 @@ function PurchaseList({ pu }) {
     <>
       <div className="table-container">
         <table>
-          <thead><tr><th>Kode</th><th>Tanggal</th><th>Supplier</th><th>Total Item</th><th>Total Biaya</th><th></th></tr></thead>
+          <thead><tr><th>Kode</th><th>Tanggal</th><th>Supplier</th><th>Total Item</th><th>Total Biaya</th><th>Nota</th><th></th></tr></thead>
           <tbody>
             {pu.purchases.map((p) => (
               <tr key={p.id}>
@@ -85,6 +96,7 @@ function PurchaseList({ pu }) {
                 <td>{p.supplier_name || p.supplier_name_ref || "-"}</td>
                 <td>{p.total_qty}</td>
                 <td className="font-mono font-bold">{formatRupiah(p.total_cost)}</td>
+                <td>{p.nota_url ? <a href={p.nota_url} target="_blank" rel="noreferrer" title="Lihat nota"><FileText size={14} /></a> : <span className="text-muted text-xs">-</span>}</td>
                 <td><button className="btn btn-ghost btn-icon btn-sm" onClick={() => pu.viewDetail(p.id)}><Eye size={14} /></button></td>
               </tr>
             ))}
@@ -102,12 +114,32 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
 
   const filteredProducts = products.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
 
+  function handleSupplierChange(id) {
+    f.setSupplierId(id);
+    const supplier = suppliers.find((s) => String(s.id) === String(id));
+    f.setSupplierName(supplier ? supplier.name : "");
+  }
+
+  function handleNotaChange(fileList) {
+    const file = fileList?.[0];
+    if (!file) { f.setNotaFile(null); return; }
+    if (!ALLOWED_NOTA_TYPES.includes(file.type)) {
+      toast.error("Format nota harus JPG, PNG, WEBP, atau PDF");
+      return;
+    }
+    if (file.size > MAX_NOTA_SIZE) {
+      toast.error("Ukuran file nota maksimal 5MB");
+      return;
+    }
+    f.setNotaFile(file);
+  }
+
   return (
     <div className="grid-2">
       <div className="card">
         <div className="chart-card__title">Pilih Produk</div>
         <SearchInput value={search} onChange={setSearch} placeholder="Cari produk..." className="mb-3 w-full" />
-        <div style={{ maxHeight: 360, overflowY: "auto" }}>
+        <div className="purchase-product-list">
           {filteredProducts.map((p) => (
             <div key={p.id} className="cart-item" style={{ cursor: "pointer" }} onClick={() => f.addItem(p)}>
               <div style={{ flex: 1 }}>
@@ -124,7 +156,7 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
         <div className="chart-card__title">Detail Pembelian</div>
         <div className="form-group">
           <label className="form-label">Supplier</label>
-          <select className="form-select" value={f.supplierId} onChange={(e) => { f.setSupplierId(e.target.value); f.setSupplierName(suppliers.find((s) => s.id == e.target.value)?.name || ""); }}>
+          <select className="form-select" value={f.supplierId} onChange={(e) => handleSupplierChange(e.target.value)}>
             <option value="">Tanpa Supplier</option>
             {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
@@ -140,12 +172,22 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
           <div className="text-sm text-muted">Belum ada produk dipilih</div>
         ) : (
           f.items.map((item) => (
-            <div key={item.product_id} className="cart-item">
-              <div style={{ flex: 1 }}>
+            <div key={item.product_id} className="purchase-item-row">
+              <div style={{ flex: 1, width: "100%" }}>
                 <div className="cart-item-name">{item.product_name}</div>
-                <div className="flex gap-2 mt-1">
-                  <input type="number" className="form-input" style={{ width: 70 }} value={item.quantity} onChange={(e) => f.updateItem(item.product_id, "quantity", e.target.value)} />
-                  <input type="number" className="form-input" style={{ width: 110 }} value={item.unit_cost} onChange={(e) => f.updateItem(item.product_id, "unit_cost", e.target.value)} />
+                <div className="purchase-item-fields">
+                  <div className="purchase-item-field">
+                    <label>Qty</label>
+                    <input type="number" className="form-input" value={item.quantity} onChange={(e) => f.updateItem(item.product_id, "quantity", e.target.value)} />
+                  </div>
+                  <div className="purchase-item-field">
+                    <label>Harga Modal</label>
+                    <input type="number" className="form-input" value={item.unit_cost} onChange={(e) => f.updateItem(item.product_id, "unit_cost", e.target.value)} />
+                  </div>
+                  <div className="purchase-item-field">
+                    <label>Kadaluarsa</label>
+                    <input type="date" className="form-input" value={item.expiry_date || ""} onChange={(e) => f.updateItem(item.product_id, "expiry_date", e.target.value)} />
+                  </div>
                 </div>
               </div>
               <button className="btn btn-ghost btn-icon btn-sm" onClick={() => f.removeItem(item.product_id)}><Trash2 size={14} /></button>
@@ -157,7 +199,29 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
         <div className="statement-row"><span>Total Qty</span><span className="statement-value">{f.totalQty}</span></div>
         <div className="statement-row statement-row--total"><span>Total Biaya</span><span className="statement-value">{formatRupiah(f.totalCost)}</span></div>
 
-        <button className="btn btn-primary btn-lg w-full mt-3" onClick={f.submit} disabled={f.submitting || f.items.length === 0}>
+        <div className="divider" />
+        <div className="chart-card__title">Nota Supplier (opsional)</div>
+        <div className="purchase-nota-upload">
+          <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer" }}>
+            <Paperclip size={14} /> Unggah Nota
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              style={{ display: "none" }}
+              onChange={(e) => handleNotaChange(e.target.files)}
+            />
+          </label>
+          {f.notaFile ? (
+            <>
+              <span className="purchase-nota-filename">{f.notaFile.name}</span>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => f.setNotaFile(null)}><X size={14} /></button>
+            </>
+          ) : (
+            <span className="purchase-nota-hint">Belum ada file — boleh dikosongkan</span>
+          )}
+        </div>
+
+        <button className="btn btn-primary btn-lg w-full mt-3" onClick={() => f.submit()} disabled={f.submitting || f.items.length === 0}>
           {f.submitting ? "Menyimpan..." : "Simpan Pembelian"}
         </button>
       </div>

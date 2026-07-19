@@ -51,6 +51,58 @@ export function formatShortDate(dateStr) {
   });
 }
 
+// ─── Label sumbu-X grafik laporan (Penjualan / Barang Masuk) ─────────────────
+// Backend mengirim `period` dalam 3 bentuk tergantung filter periode:
+//   - daily   → tanggal (bisa berupa string ISO seperti "2026-06-12T17:00:00.000Z"
+//               karena MySQL DATE() ikut di-serialize dengan timezone)
+//   - weekly  → "2026-W24" (format DATE_FORMAT %Y-W%u)
+//   - monthly → "2026-06"
+// Fungsi ini menyederhanakan ketiganya menjadi label pendek "tanggal + bulan".
+export function formatChartPeriod(value, granularity = "daily") {
+  if (!value) return "-";
+  const str = String(value);
+
+  if (granularity === "monthly") {
+    const m = str.match(/^(\d{4})-(\d{2})$/);
+    if (m) {
+      return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString("id-ID", {
+        month: "short",
+        year: "numeric",
+      });
+    }
+    return str;
+  }
+
+  if (granularity === "weekly") {
+    const m = str.match(/^(\d{4})-W(\d{2})$/);
+    if (m) return `Mgg ${parseInt(m[2], 10)} '${m[1].slice(2)}`;
+    return str;
+  }
+
+  // daily — cukup tampilkan tanggal & bulan, tanpa jam/tahun.
+  //
+  // Catatan penting: nilai "daily" untuk grafik ini berasal dari SQL DATE(t.created_at)
+  // yang oleh mysql2 (dengan konfigurasi timezone "+07:00") diserialisasi sebagai
+  // ISO string ber-"Z", misal "2026-06-12T17:00:00.000Z" untuk tanggal lokal 13 Juni.
+  // String ini SUDAH membawa info timezone eksplisit (Z = UTC), beda dengan string
+  // datetime MySQL polos ("2025-01-15 06:54:00") yang ditangani parseLocalDate.
+  // Jadi untuk kasus ini kita pakai `new Date()` standar (bukan parseLocalDate) agar
+  // konversi UTC → waktu lokal benar dan tanggalnya tidak meleset satu hari.
+  if (/T.*(Z|[+-]\d{2}:?\d{2})$/.test(str)) {
+    const d = new Date(str);
+    // timeZone dikunci ke Asia/Jakarta (WIB) agar cocok dengan konfigurasi
+    // backend (`timezone: "+07:00"` di config/database.js) dan tidak bergantung
+    // pada setting timezone browser pengguna.
+    if (!isNaN(d))
+      return d.toLocaleDateString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        timeZone: "Asia/Jakarta",
+      });
+  }
+  return formatShortDate(str);
+}
+
 export function formatNumber(num) {
   if (!num) return "0";
   return new Intl.NumberFormat("id-ID").format(num);

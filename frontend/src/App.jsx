@@ -17,6 +17,8 @@ import Settings from "./views/pages/Settings";
 import LabaRugi from "./views/pages/LabaRugi";
 import StockOpname from "./views/pages/StockOpname";
 import StockMutation from "./views/pages/StockMutation";
+import CashRegister from "./views/pages/CashRegister";
+import Journal from "./views/pages/Journal";
 import { PageLoader } from "./views/components/UI";
 
 function PrivateLayout({ children }) {
@@ -29,10 +31,26 @@ function PrivateLayout({ children }) {
   return (
     <div className="app-layout">
       <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
+
+      {/* Backdrop gelap — hanya efektif di mobile karena sidebarOpen cuma bisa
+          jadi true lewat tombol hamburger (yang juga cuma tampil di mobile) */}
+      {sidebarOpen && (
+        <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
+      )}
+
       <main className="main-content">
-        <button className="btn btn-ghost btn-icon" style={{ margin: 12, display: "none" }} id="mobile-menu-btn" onClick={() => setSidebarOpen((v) => !v)}>
-          <Menu size={18} />
-        </button>
+        <div className="mobile-topbar">
+          <button
+            className="mobile-menu-btn"
+            onClick={() => setSidebarOpen((v) => !v)}
+            aria-label="Buka menu"
+          >
+            <Menu size={20} />
+          </button>
+          <span className="mobile-topbar__title">
+            POS<span>System</span>
+          </span>
+        </div>
         {children}
       </main>
     </div>
@@ -53,6 +71,8 @@ function AppRoutes() {
       <Route path="/pembelian" element={<PrivateLayout><Purchase /></PrivateLayout>} />
       <Route path="/stock-opname" element={<PrivateLayout><StockOpname /></PrivateLayout>} />
       <Route path="/mutasi-stok" element={<PrivateLayout><StockMutation /></PrivateLayout>} />
+      <Route path="/kas-kecil" element={<PrivateLayout><CashRegister /></PrivateLayout>} />
+      <Route path="/jurnal" element={<PrivateLayout><Journal /></PrivateLayout>} />
       <Route path="/laba-rugi" element={<PrivateLayout><LabaRugi /></PrivateLayout>} />
       <Route path="/pengaturan" element={<PrivateLayout><Settings /></PrivateLayout>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

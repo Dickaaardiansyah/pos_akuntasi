@@ -12,6 +12,7 @@ import "./styles/labarugi.css";
 import "./styles/login.css";
 import "./styles/pages.css";
 import "./styles/stock-ops.css";
+import "./styles/purchase.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

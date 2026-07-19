@@ -37,7 +37,9 @@ export function usePurchasePresenter() {
     }
   }, [page]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   async function viewDetail(id) {
     try {
@@ -49,52 +51,104 @@ export function usePurchasePresenter() {
   }
 
   return {
-    tab, setTab, purchases, total, page, setPage, suppliers, products, loading,
-    selected, setSelected, viewDetail, reload: load,
+    tab,
+    setTab,
+    purchases,
+    total,
+    page,
+    setPage,
+    suppliers,
+    products,
+    loading,
+    selected,
+    setSelected,
+    viewDetail,
+    reload: load,
   };
 }
 
-/** Presenter form pembelian baru: keranjang item + supplier + submit. */
+/**
+ * Presenter form pembelian baru: keranjang item + satu supplier untuk seluruh
+ * transaksi + nota supplier (opsional, satu file untuk seluruh pembelian).
+ */
 export function usePurchaseFormPresenter(products, onSuccess) {
   const [items, setItems] = useState([]);
   const [supplierId, setSupplierId] = useState("");
   const [supplierName, setSupplierName] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(today());
   const [notes, setNotes] = useState("");
+  const [notaFile, setNotaFileState] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
   function addItem(product) {
     setItems((prev) => {
       const existing = prev.find((i) => i.product_id === product.id);
-      if (existing) return prev.map((i) => (i.product_id === product.id ? { ...i, quantity: i.quantity + 1 } : i));
-      return [...prev, { product_id: product.id, product_name: product.name, unit: product.unit, quantity: 1, unit_cost: product.cost_price || 0 }];
+      if (existing)
+        return prev.map((i) =>
+          i.product_id === product.id ? { ...i, quantity: i.quantity + 1 } : i,
+        );
+      return [
+        ...prev,
+        {
+          product_id: product.id,
+          product_name: product.name,
+          unit: product.unit,
+          quantity: 1,
+          unit_cost: product.cost_price || 0,
+          expiry_date: "",
+        },
+      ];
     });
   }
 
   function updateItem(productId, field, value) {
-    setItems((prev) => prev.map((i) => (i.product_id === productId ? { ...i, [field]: value } : i)));
+    setItems((prev) =>
+      prev.map((i) =>
+        i.product_id === productId ? { ...i, [field]: value } : i,
+      ),
+    );
   }
 
   function removeItem(productId) {
     setItems((prev) => prev.filter((i) => i.product_id !== productId));
   }
 
-  const totalCost = items.reduce((s, i) => s + (parseFloat(i.unit_cost) || 0) * (parseInt(i.quantity) || 0), 0);
+  function setNotaFile(file) {
+    setNotaFileState(file || null);
+  }
+
+  const totalCost = items.reduce(
+    (s, i) => s + (parseFloat(i.unit_cost) || 0) * (parseInt(i.quantity) || 0),
+    0,
+  );
   const totalQty = items.reduce((s, i) => s + (parseInt(i.quantity) || 0), 0);
 
   async function submit() {
-    if (items.length === 0) { toast.error("Tambahkan minimal satu produk"); return false; }
+    if (items.length === 0) {
+      toast.error("Tambahkan minimal satu produk");
+      return false;
+    }
     setSubmitting(true);
     try {
-      await purchaseModel.create({
-        items: items.map((i) => ({ product_id: i.product_id, quantity: parseInt(i.quantity), unit_cost: parseFloat(i.unit_cost) })),
+      await purchaseModel.createWithNota({
+        items: items.map((i) => ({
+          product_id: i.product_id,
+          quantity: parseInt(i.quantity),
+          unit_cost: parseFloat(i.unit_cost),
+          expiry_date: i.expiry_date || null,
+        })),
         supplier_id: supplierId || null,
         supplier_name: supplierName,
         purchase_date: purchaseDate,
         notes,
+        notaFile,
       });
       toast.success("Pembelian berhasil dicatat, stok diperbarui");
-      setItems([]); setSupplierId(""); setSupplierName(""); setNotes("");
+      setItems([]);
+      setSupplierId("");
+      setSupplierName("");
+      setNotes("");
+      setNotaFileState(null);
       onSuccess();
       return true;
     } catch (e) {
@@ -106,8 +160,23 @@ export function usePurchaseFormPresenter(products, onSuccess) {
   }
 
   return {
-    items, addItem, updateItem, removeItem, totalCost, totalQty,
-    supplierId, setSupplierId, supplierName, setSupplierName,
-    purchaseDate, setPurchaseDate, notes, setNotes, submitting, submit,
+    items,
+    addItem,
+    updateItem,
+    removeItem,
+    totalCost,
+    totalQty,
+    supplierId,
+    setSupplierId,
+    supplierName,
+    setSupplierName,
+    purchaseDate,
+    setPurchaseDate,
+    notes,
+    setNotes,
+    notaFile,
+    setNotaFile,
+    submitting,
+    submit,
   };
 }

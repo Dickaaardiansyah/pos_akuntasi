@@ -11,7 +11,11 @@ const PORT = process.env.PORT || 3001;
 
 app.use(
   cors({
-    origin: ["http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173"],
+    origin: [
+      "http://localhost:5173",
+      "http://localhost:3000",
+      "http://127.0.0.1:5173",
+    ],
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
@@ -19,9 +23,14 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
 
+// File nota/bukti pembelian yang diunggah user, disajikan sebagai static file
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
 if (process.env.NODE_ENV !== "production") {
   app.use((req, res, next) => {
-    console.log(`[${new Date().toTimeString().slice(0, 8)}] ${req.method} ${req.path}`);
+    console.log(
+      `[${new Date().toTimeString().slice(0, 8)}] ${req.method} ${req.path}`,
+    );
     next();
   });
 }

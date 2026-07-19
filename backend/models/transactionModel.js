@@ -211,7 +211,7 @@ const transactionModel = {
     );
   },
 
-  topProducts(startDate, endDate, limit = 10) {
+  topProducts(startDate, endDate, limit = 20) {
     return query(
       `SELECT p.name, p.barcode, COALESCE(c.name,'Lainnya') AS category,
               SUM(ti.quantity) AS total_qty, SUM(ti.subtotal) AS total_revenue
@@ -244,6 +244,40 @@ const transactionModel = {
               AVG(final_amount) AS avg_transaction, MAX(final_amount) AS max_transaction,
               MIN(final_amount) AS min_transaction, SUM(discount_amount) AS total_discount
        FROM transactions WHERE DATE(created_at) BETWEEN ? AND ? AND status = 'completed'`,
+      [startDate, endDate],
+    );
+  },
+
+  // Total qty item terjual pada rentang tanggal — dipakai untuk menghitung
+  // rata-rata jumlah item per transaksi (bukan rata-rata nominal Rupiah).
+  itemsQtySummary(startDate, endDate) {
+    return queryOne(
+      `SELECT COALESCE(SUM(ti.quantity), 0) AS total_items_qty
+       FROM transaction_items ti
+       JOIN transactions t ON ti.transaction_id = t.id
+       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.status = 'completed'`,
+      [startDate, endDate],
+    );
+  },
+
+  // ─── Laba per Produk — rincian keuntungan (pendapatan - HPP) per produk ───
+  // HPP di sini memakai unit_cost yang tersimpan sebagai snapshot di setiap
+  // transaction_items, yaitu harga modal (harga beli dari supplier) produk
+  // pada saat transaksi terjadi — sehingga laporan tetap akurat walaupun
+  // harga modal produk berubah di kemudian hari.
+  profitByProduct(startDate, endDate) {
+    return query(
+      `SELECT p.id AS product_id, p.name, p.barcode, COALESCE(c.name,'Lainnya') AS category,
+              SUM(ti.quantity) AS total_qty,
+              SUM(ti.subtotal) AS total_revenue,
+              SUM(ti.unit_cost * ti.quantity) AS total_cogs,
+              SUM(ti.subtotal) - SUM(ti.unit_cost * ti.quantity) AS total_profit
+       FROM transaction_items ti
+       JOIN products p ON ti.product_id = p.id
+       LEFT JOIN categories c ON p.category_id = c.id
+       JOIN transactions t ON ti.transaction_id = t.id
+       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.status = 'completed'
+       GROUP BY p.id ORDER BY total_profit DESC`,
       [startDate, endDate],
     );
   },

@@ -3,7 +3,7 @@ import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, ShoppingCart, Package, Receipt, FileBarChart2,
   Truck, FileSpreadsheet, Settings as SettingsIcon, Store, LogOut,
-  ClipboardCheck, ArrowLeftRight,
+  ClipboardCheck, ArrowLeftRight, Wallet, BookOpen,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
@@ -23,8 +23,10 @@ const NAV_SECTIONS = [
   {
     label: "Keuangan",
     items: [
-      { to: "/laporan", icon: FileBarChart2, label: "Laporan Penjualan" },
+      { to: "/laporan", icon: FileBarChart2, label: "Laporan" },
       { to: "/laba-rugi", icon: FileSpreadsheet, label: "Laba Rugi" },
+      { to: "/kas-kecil", icon: Wallet, label: "Kas Kecil" },
+      { to: "/jurnal", icon: BookOpen, label: "Jurnal Akuntansi" },
     ],
   },
   {
@@ -41,8 +43,8 @@ export default function Sidebar({ open, onNavigate }) {
       <div className="sidebar-logo">
         <div className="logo-icon"><Store size={18} /></div>
         <div>
-          <div className="logo-text">POS<span>System</span></div>
-          <div className="logo-sub">v2.0 — Layered Architecture</div>
+          <div className="logo-text">Sumber<span>Rahayu</span></div>
+          <div className="logo-sub">Toko sembako</div>
         </div>
       </div>
 

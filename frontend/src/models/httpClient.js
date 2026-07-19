@@ -8,7 +8,11 @@ const BASE_URL = "/api";
 
 function getToken() {
   try {
-    return JSON.parse(localStorage.getItem("pos_auth") || "{}").token || localStorage.getItem("pos_token") || "";
+    return (
+      JSON.parse(localStorage.getItem("pos_auth") || "{}").token ||
+      localStorage.getItem("pos_token") ||
+      ""
+    );
   } catch {
     return localStorage.getItem("pos_token") || "";
   }
@@ -27,7 +31,10 @@ function toQueryString(params) {
 async function request(method, path, body = null, isBlob = false) {
   const opts = {
     method,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getToken()}`,
+    },
   };
   if (body) opts.body = JSON.stringify(body);
 
@@ -38,6 +45,19 @@ async function request(method, path, body = null, isBlob = false) {
     return res.blob();
   }
 
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+// Untuk request yang membawa file (mis. upload nota supplier). Tidak set
+// Content-Type manual supaya browser otomatis menambahkan multipart boundary.
+async function requestFormData(method, path, formData) {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${getToken()}` },
+    body: formData,
+  });
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
   return data;
@@ -56,6 +76,7 @@ async function downloadFile(path, filename) {
 export const httpClient = {
   get: (path, params) => request("GET", `${path}${toQueryString(params)}`),
   post: (path, body) => request("POST", path, body),
+  postFormData: (path, formData) => requestFormData("POST", path, formData),
   put: (path, body) => request("PUT", path, body),
   delete: (path) => request("DELETE", path),
   downloadFile,

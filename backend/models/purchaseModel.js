@@ -53,6 +53,8 @@ const purchaseModel = {
     notes,
     recordedBy,
     occurredAt,
+    notaUrl,
+    notaOriginalName,
   }) {
     return transaction(async (conn) => {
       const productCache = {};
@@ -76,8 +78,8 @@ const purchaseModel = {
 
       const [purchaseResult] = await conn.execute(
         `INSERT INTO purchases
-           (purchase_code, supplier_id, supplier_name, purchase_date, total_items, total_qty, total_cost, notes, recorded_by, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
+           (purchase_code, supplier_id, supplier_name, purchase_date, total_items, total_qty, total_cost, notes, nota_url, nota_original_name, recorded_by, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
         [
           purchaseCode,
           supplierId || null,
@@ -87,6 +89,8 @@ const purchaseModel = {
           totalQty,
           totalCost,
           notes || "",
+          notaUrl || null,
+          notaOriginalName || null,
           recordedBy || "Admin",
           occurredAt,
         ],
@@ -103,14 +107,15 @@ const purchaseModel = {
 
         await conn.execute(
           `INSERT INTO purchase_items
-             (purchase_id, product_id, product_name, product_barcode, quantity, unit_cost, subtotal_cost, previous_stock, new_stock, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (purchase_id, product_id, product_name, product_barcode, quantity, expiry_date, unit_cost, subtotal_cost, previous_stock, new_stock, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             purchaseId,
             product.id,
             product.name,
             product.barcode || "",
             item.quantity,
+            item.expiry_date || null,
             item.unit_cost || 0,
             subtotal,
             previousStock,
@@ -142,6 +147,7 @@ const purchaseModel = {
           product_name: product.name,
           product_barcode: product.barcode || "",
           quantity: item.quantity,
+          expiry_date: item.expiry_date || null,
           unit_cost: item.unit_cost || 0,
           subtotal_cost: subtotal,
           previous_stock: previousStock,
@@ -160,6 +166,8 @@ const purchaseModel = {
         total_qty: totalQty,
         total_cost: totalCost,
         notes: notes || "",
+        nota_url: notaUrl || null,
+        nota_original_name: notaOriginalName || null,
         recorded_by: recordedBy || "Admin",
         status: "confirmed",
         created_at: occurredAt,
@@ -237,7 +245,7 @@ const purchaseModel = {
     );
   },
 
-  reportTopProducts(startDate, endDate, limit = 10) {
+  reportTopProducts(startDate, endDate, limit = 20) {
     return query(
       `SELECT pi.product_name, SUM(pi.quantity) AS total_qty, SUM(pi.subtotal_cost) AS total_cost,
               COUNT(DISTINCT pi.purchase_id) AS purchase_count
@@ -255,6 +263,71 @@ const purchaseModel = {
        FROM purchases p WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'
        GROUP BY p.supplier_id, p.supplier_name ORDER BY total_cost DESC`,
       [startDate, endDate],
+    );
+  },
+
+  // ─── Laporan Barang Expired (per batch barang masuk) ───────────────────
+  // Status batch dihitung dari selisih hari antara expiry_date & hari ini:
+  //   expired  → sudah lewat tanggal kadaluarsa
+  //   soon     → akan kadaluarsa dalam `thresholdDays` hari ke depan
+  //   safe     → masih aman
+  reportExpiredItems({ startDate, endDate, status, thresholdDays = 30 }) {
+    const days = Number(thresholdDays) || 30;
+    let where = "WHERE pi.expiry_date IS NOT NULL";
+    const params = [];
+    if (startDate) {
+      where += " AND pi.expiry_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND pi.expiry_date <= ?";
+      params.push(endDate);
+    }
+    const statusExpr = `CASE
+      WHEN DATEDIFF(pi.expiry_date, CURDATE()) < 0 THEN 'expired'
+      WHEN DATEDIFF(pi.expiry_date, CURDATE()) <= ${days} THEN 'soon'
+      ELSE 'safe' END`;
+    if (status) {
+      where += ` AND ${statusExpr} = ?`;
+      params.push(status);
+    }
+    return query(
+      `SELECT pi.id, pi.purchase_id, p.purchase_code, p.purchase_date, p.supplier_name,
+              pi.product_id, pi.product_name, pi.product_barcode, pi.quantity, pi.unit_cost,
+              pi.subtotal_cost, pi.expiry_date, DATEDIFF(pi.expiry_date, CURDATE()) AS days_left,
+              ${statusExpr} AS status, pr.stock AS current_stock, pr.unit
+       FROM purchase_items pi
+       JOIN purchases p ON pi.purchase_id = p.id
+       LEFT JOIN products pr ON pi.product_id = pr.id
+       ${where} AND p.status = 'confirmed'
+       ORDER BY pi.expiry_date ASC`,
+      params,
+    );
+  },
+
+  reportExpiredSummary({ startDate, endDate, thresholdDays = 30 }) {
+    const days = Number(thresholdDays) || 30;
+    let where = "WHERE pi.expiry_date IS NOT NULL";
+    const params = [];
+    if (startDate) {
+      where += " AND pi.expiry_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND pi.expiry_date <= ?";
+      params.push(endDate);
+    }
+    return queryOne(
+      `SELECT
+         COUNT(*) AS total_batches,
+         COALESCE(SUM(CASE WHEN DATEDIFF(pi.expiry_date, CURDATE()) < 0 THEN 1 ELSE 0 END),0) AS total_expired,
+         COALESCE(SUM(CASE WHEN DATEDIFF(pi.expiry_date, CURDATE()) BETWEEN 0 AND ${days} THEN 1 ELSE 0 END),0) AS total_soon,
+         COALESCE(SUM(CASE WHEN DATEDIFF(pi.expiry_date, CURDATE()) < 0 THEN pi.quantity ELSE 0 END),0) AS total_qty_expired,
+         COALESCE(SUM(CASE WHEN DATEDIFF(pi.expiry_date, CURDATE()) < 0 THEN pi.subtotal_cost ELSE 0 END),0) AS total_value_expired
+       FROM purchase_items pi
+       JOIN purchases p ON pi.purchase_id = p.id
+       ${where} AND p.status = 'confirmed'`,
+      params,
     );
   },
 
