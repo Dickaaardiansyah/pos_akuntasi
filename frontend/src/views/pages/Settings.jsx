@@ -3,20 +3,23 @@ import { useState } from "react";
 import { Save, UserPlus, Trash2, Download, Printer as PrinterIcon, Usb, Cable, Unplug, CheckCircle2, AlertCircle, HelpCircle } from "lucide-react";
 import { useSettingsPresenter } from "../../presenters/useSettingsPresenter";
 import { usePrinterContext } from "../../context/PrinterContext";
+import { useAuth } from "../../context/AuthContext";
 import { printReceiptSmart } from "../../utils/printReceipt";
 import { PageLoader, Badge } from "../components/UI";
 import toast from "react-hot-toast";
 
 const TABS = [
-  { id: "store", label: "Info Toko" },
-  { id: "printer", label: "Printer Struk" },
-  { id: "users", label: "Pengguna" },
-  { id: "export", label: "Ekspor Data" },
+  { id: "store", label: "Info Toko", roles: ["admin"] },
+  { id: "printer", label: "Printer Struk", roles: ["admin", "cashier"] },
+  { id: "users", label: "Pengguna", roles: ["admin"] },
+  { id: "export", label: "Ekspor Data", roles: ["admin"] },
 ];
 
 export default function Settings() {
   const s = useSettingsPresenter();
-  const [tab, setTab] = useState("store");
+  const { isAdmin } = useAuth();
+  const tabs = TABS.filter((t) => t.roles.includes(isAdmin ? "admin" : "cashier"));
+  const [tab, setTab] = useState(isAdmin ? "store" : "printer");
 
   if (s.loading) return <PageLoader text="Memuat pengaturan..." />;
 
@@ -31,13 +34,13 @@ export default function Settings() {
 
       <div className="page-body">
         <div className="tab-nav">
-          {TABS.map((t) => <button key={t.id} className={`tab-btn ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
+          {tabs.map((t) => <button key={t.id} className={`tab-btn ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
         </div>
 
-        {tab === "store" && <StoreSettingsTab s={s} />}
+        {tab === "store" && isAdmin && <StoreSettingsTab s={s} />}
         {tab === "printer" && <PrinterTab s={s} />}
-        {tab === "users" && <UsersTab s={s} />}
-        {tab === "export" && <ExportTab s={s} />}
+        {tab === "users" && isAdmin && <UsersTab s={s} />}
+        {tab === "export" && isAdmin && <ExportTab s={s} />}
       </div>
     </div>
   );

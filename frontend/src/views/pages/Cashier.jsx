@@ -1,10 +1,35 @@
 // src/views/pages/Cashier.jsx
+import { useState } from "react";
 import { Search, ScanBarcode, Trash2, Plus, Minus, ShoppingCart, Printer, X, CheckCircle2 } from "lucide-react";
 import { useCashierPresenter, PAYMENT_METHODS } from "../../presenters/useCashierPresenter";
-import { SearchInput, EmptyState } from "../components/UI";
+import { useShift } from "../../context/ShiftContext";
+import { SearchInput, EmptyState, PageLoader } from "../components/UI";
+import { OpenShiftModal } from "../components/ShiftModals";
+import NoShiftScreen from "../components/NoShiftScreen";
 import { formatRupiah } from "../../utils/format";
 
 export default function Cashier() {
+  const { shift, loading: shiftLoading, opening, openShift } = useShift();
+  const [showOpenShift, setShowOpenShift] = useState(false);
+
+  // Kasir wajib mulai shift (isi modal awal) dulu sebelum bisa jualan — supaya
+  // saldo kas & rekonsiliasi akhir hari selalu punya titik awal yang jelas.
+  if (shiftLoading) return <PageLoader text="Memeriksa status shift..." />;
+  if (!shift) {
+    return (
+      <>
+        <NoShiftScreen onStart={() => setShowOpenShift(true)} />
+        {showOpenShift && (
+          <OpenShiftModal opening={opening} onSubmit={openShift} onClose={() => setShowOpenShift(false)} />
+        )}
+      </>
+    );
+  }
+
+  return <CashierPOS />;
+}
+
+function CashierPOS() {
   const p = useCashierPresenter();
 
   return (

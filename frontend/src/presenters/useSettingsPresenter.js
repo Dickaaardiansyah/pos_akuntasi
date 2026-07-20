@@ -2,8 +2,10 @@
 import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { settingsModel } from "../models/settingsModel";
+import { useAuth } from "../context/AuthContext";
 
 export function useSettingsPresenter() {
+  const { isAdmin } = useAuth();
   const [settings, setSettings] = useState({});
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -12,17 +14,24 @@ export function useSettingsPresenter() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [settingsRes, usersRes] = await Promise.all([settingsModel.get(), settingsModel.listUsers()]);
+      const settingsRes = await settingsModel.get();
       setSettings(settingsRes.data);
-      setUsers(usersRes.data);
+      // Daftar pengguna hanya perlu (dan hanya boleh) diambil admin —
+      // kasir tidak berwenang mengelola akun pengguna lain.
+      if (isAdmin) {
+        const usersRes = await settingsModel.listUsers();
+        setUsers(usersRes.data);
+      }
     } catch {
       toast.error("Gagal memuat pengaturan");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   function setField(key, value) {
     setSettings((s) => ({ ...s, [key]: value }));
@@ -94,8 +103,17 @@ export function useSettingsPresenter() {
   }
 
   return {
-    settings, users, loading, saving,
-    setField, saveSettings, createUser, updateUser, removeUser,
-    exportTransactions, exportProducts, reload: load,
+    settings,
+    users,
+    loading,
+    saving,
+    setField,
+    saveSettings,
+    createUser,
+    updateUser,
+    removeUser,
+    exportTransactions,
+    exportProducts,
+    reload: load,
   };
 }

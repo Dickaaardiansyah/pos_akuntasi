@@ -13,6 +13,7 @@ import "./styles/login.css";
 import "./styles/pages.css";
 import "./styles/stock-ops.css";
 import "./styles/purchase.css";
+import "./styles/shift.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

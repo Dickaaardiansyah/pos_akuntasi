@@ -112,6 +112,19 @@ CREATE TABLE IF NOT EXISTS users (
   updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- ─── CUSTOMERS (Pelanggan) ─────────────────────────────────────
+CREATE TABLE IF NOT EXISTS customers (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name        VARCHAR(150) NOT NULL,
+  phone       VARCHAR(30),
+  email       VARCHAR(150),
+  address     TEXT,
+  notes       TEXT,
+  is_active   TINYINT(1) DEFAULT 1,
+  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ─── INDEXES untuk performa ────────────────────────────────────
 CREATE INDEX idx_products_barcode    ON products(barcode);
 CREATE INDEX idx_products_category   ON products(category_id);
@@ -121,6 +134,8 @@ CREATE INDEX idx_transactions_status ON transactions(status);
 CREATE INDEX idx_tx_items_tx         ON transaction_items(transaction_id);
 CREATE INDEX idx_tx_items_product    ON transaction_items(product_id);
 CREATE INDEX idx_stock_history_prod  ON stock_history(product_id);
+CREATE INDEX idx_customers_name      ON customers(name);
+CREATE INDEX idx_customers_phone     ON customers(phone);
 
 -- ============================================================
 --  SEED DATA
@@ -166,7 +181,9 @@ INSERT INTO settings (`key`, `value`) VALUES
 ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
 
 -- Users default: admin/admin123 dan kasir1/kasir123
--- Password disimpan dalam base64 (production: ganti dengan bcrypt)
+-- Password di-seed dalam base64 hanya untuk kompatibilitas data lama —
+-- begitu user ini login pertama kali, backend otomatis meng-upgrade hash-nya
+-- ke bcrypt (lihat services/settingService.js). Tidak perlu diubah manual.
 INSERT INTO users (name, username, password, role) VALUES
 ('Administrator', 'admin',  'YWRtaW4xMjM=', 'admin'),
 ('Kasir 1',       'kasir1', 'a2FzaXIxMjM=', 'cashier')

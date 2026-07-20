@@ -1,38 +1,36 @@
 // routes/accounting.routes.js
-// Modul akuntansi baru: biaya operasional & Laporan Laba Rugi.
+// Modul akuntansi: biaya operasional & Laporan Laba Rugi — seluruhnya khusus
+// ADMIN. Router ini di-mount di routes/index.js dengan prefix "/accounting"
+// dan authorize("admin") diterapkan pada saat mounting (lihat routes/index.js),
+// sehingga pembatasan hanya berlaku untuk path "/accounting/*" dan TIDAK
+// bocor ke router lain yang di-mount setelahnya.
 const express = require("express");
 const router = express.Router();
 const accountingController = require("../controllers/accountingController");
 
-router.get(
-  "/accounting/expense-categories",
-  accountingController.getExpenseCategories,
-);
-router.get("/accounting/expenses", accountingController.getExpenses);
-router.post("/accounting/expenses", accountingController.createExpense);
-router.put("/accounting/expenses/:id", accountingController.updateExpense);
-router.delete("/accounting/expenses/:id", accountingController.deleteExpense);
+router.get("/expense-categories", accountingController.getExpenseCategories);
+router.get("/expenses", accountingController.getExpenses);
+router.post("/expenses", accountingController.createExpense);
+router.put("/expenses/:id", accountingController.updateExpense);
+router.delete("/expenses/:id", accountingController.deleteExpense);
 
+router.get("/income-statement", accountingController.getIncomeStatement);
 router.get(
-  "/accounting/income-statement",
-  accountingController.getIncomeStatement,
-);
-router.get(
-  "/accounting/income-statement/multi-year",
+  "/income-statement/multi-year",
   accountingController.getMultiYearIncomeStatement,
 );
 router.get(
-  "/accounting/income-statement/quarterly",
+  "/income-statement/quarterly",
   accountingController.getQuarterlyIncomeStatement,
 );
 router.get(
-  "/accounting/income-statement/multi-period",
+  "/income-statement/multi-period",
   accountingController.getMultiPeriodIncomeStatement,
 );
 router.get(
-  "/accounting/income-statement/comparison",
+  "/income-statement/comparison",
   accountingController.getComparisonIncomeStatement,
 );
-router.get("/accounting/monthly-trend", accountingController.getMonthlyTrend);
+router.get("/monthly-trend", accountingController.getMonthlyTrend);
 
 module.exports = router;

@@ -5,6 +5,7 @@ const express = require("express");
 const cors = require("cors");
 const { initializeDatabase } = require("./config/database");
 const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
+const { authenticate } = require("./middleware/auth");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -41,7 +42,10 @@ app.get("/health", (req, res) => {
 
 initializeDatabase()
   .then(() => {
-    app.use("/api", require("./routes/index"));
+    // /api/auth/login tidak butuh token (belum login). Semua route /api
+    // lainnya wajib melewati authenticate (verifikasi token JWT) dulu.
+    app.use("/api/auth", require("./routes/auth.routes"));
+    app.use("/api", authenticate, require("./routes/index"));
 
     app.use(notFoundHandler);
     app.use(errorHandler);

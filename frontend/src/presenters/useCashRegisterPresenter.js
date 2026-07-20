@@ -8,31 +8,30 @@ import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { cashRegisterModel } from "../models/cashRegisterModel";
 import { useAuth } from "../context/AuthContext";
+import { useShift } from "../context/ShiftContext";
 
 export function useCashRegisterPresenter() {
   const { user } = useAuth();
   const [tab, setTab] = useState("kas"); // kas | riwayat
 
-  // ─── Sesi kas aktif ───────────────────────────────────────────────────
-  const [shift, setShift] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // ─── Sesi kas aktif — didelegasikan ke ShiftContext supaya status shift
+  // konsisten dengan Sidebar & halaman Kasir tanpa fetch berulang. ─────────
+  const {
+    shift,
+    loading,
+    reload,
+    opening,
+    openShift,
+    closing,
+    closeShift,
+    closeResult,
+    setCloseResult,
+  } = useShift();
+
   const [cashOutCategories, setCashOutCategories] = useState([]);
   const [cashInCategories, setCashInCategories] = useState([]);
 
-  const loadActive = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await cashRegisterModel.getActive();
-      setShift(res.data);
-    } catch {
-      toast.error("Gagal memuat status kas");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    loadActive();
     cashRegisterModel
       .getCashOutCategories()
       .then((res) => setCashOutCategories(res.data))
@@ -41,37 +40,7 @@ export function useCashRegisterPresenter() {
       .getCashInCategories()
       .then((res) => setCashInCategories(res.data))
       .catch(() => {});
-  }, [loadActive]);
-
-  // ─── Buka kas ─────────────────────────────────────────────────────────
-  const [openingBalance, setOpeningBalance] = useState("");
-  const [openingNotes, setOpeningNotes] = useState("");
-  const [opening, setOpening] = useState(false);
-
-  async function openShift() {
-    if (openingBalance === "" || Number(openingBalance) < 0) {
-      toast.error("Modal awal kas wajib diisi dan tidak boleh negatif");
-      return false;
-    }
-    setOpening(true);
-    try {
-      const res = await cashRegisterModel.open({
-        opening_balance: Number(openingBalance),
-        opening_notes: openingNotes,
-        opened_by: user?.name || "Admin",
-      });
-      setShift(res.data);
-      setOpeningBalance("");
-      setOpeningNotes("");
-      toast.success("Kas berhasil dibuka");
-      return true;
-    } catch (e) {
-      toast.error(e.message);
-      return false;
-    } finally {
-      setOpening(false);
-    }
-  }
+  }, []);
 
   // ─── Catat pengeluaran/pemasukan kas ───────────────────────────────────
   const [movementSubmitting, setMovementSubmitting] = useState(false);
@@ -94,7 +63,7 @@ export function useCashRegisterPresenter() {
         description,
         created_by: user?.name || "Admin",
       });
-      setShift(res.data);
+      reload();
       toast.success(
         type === "out" ? "Pengeluaran kas tercatat" : "Pemasukan kas tercatat",
       );
@@ -109,43 +78,11 @@ export function useCashRegisterPresenter() {
 
   async function deleteMovement(id) {
     try {
-      const res = await cashRegisterModel.deleteMovement(id);
-      setShift(res.data);
+      await cashRegisterModel.deleteMovement(id);
+      reload();
       toast.success("Catatan kas dihapus");
     } catch (e) {
       toast.error(e.message);
-    }
-  }
-
-  // ─── Tutup kas ──────────────────────────────────────────────────────────
-  const [closing, setClosing] = useState(false);
-  const [closeResult, setCloseResult] = useState(null); // hasil rekonsiliasi utk ditampilkan setelah tutup kas
-
-  async function closeShift({ closingBalancePhysical, closingNotes }) {
-    if (
-      closingBalancePhysical === "" ||
-      closingBalancePhysical === undefined ||
-      Number(closingBalancePhysical) < 0
-    ) {
-      toast.error("Jumlah kas fisik hasil hitung wajib diisi");
-      return false;
-    }
-    setClosing(true);
-    try {
-      const res = await cashRegisterModel.close(shift.id, {
-        closing_balance_physical: Number(closingBalancePhysical),
-        closing_notes: closingNotes,
-        closed_by: user?.name || "Admin",
-      });
-      setCloseResult(res.data);
-      setShift(null);
-      toast.success("Kas berhasil ditutup");
-      return true;
-    } catch (e) {
-      toast.error(e.message);
-      return false;
-    } finally {
-      setClosing(false);
     }
   }
 
@@ -192,12 +129,8 @@ export function useCashRegisterPresenter() {
     loading,
     cashOutCategories,
     cashInCategories,
-    reload: loadActive,
+    reload,
 
-    openingBalance,
-    setOpeningBalance,
-    openingNotes,
-    setOpeningNotes,
     opening,
     openShift,
 

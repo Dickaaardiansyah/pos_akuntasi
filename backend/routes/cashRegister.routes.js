@@ -3,7 +3,10 @@
 const express = require("express");
 const router = express.Router();
 const cashRegisterController = require("../controllers/cashRegisterController");
+const { authorize } = require("../middleware/auth");
 
+// Buka/tutup kas & catat pemasukan/pengeluaran (fitur "Biaya" di menu kasir)
+// tetap terbuka untuk kasir maupun admin.
 router.get(
   "/cash-register/cash-out-categories",
   cashRegisterController.getCashOutCategories,
@@ -23,7 +26,16 @@ router.delete(
   cashRegisterController.deleteMovement,
 );
 
-router.get("/cash-register/history", cashRegisterController.getHistory);
-router.get("/cash-register/:id", cashRegisterController.getShiftDetail);
+// Riwayat semua sesi kas (lintas kasir) & detail sesi tertentu — khusus admin.
+router.get(
+  "/cash-register/history",
+  authorize("admin"),
+  cashRegisterController.getHistory,
+);
+router.get(
+  "/cash-register/:id",
+  authorize("admin"),
+  cashRegisterController.getShiftDetail,
+);
 
 module.exports = router;

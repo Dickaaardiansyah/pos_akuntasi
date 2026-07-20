@@ -1,20 +1,21 @@
 // routes/journal.routes.js
 // Modul Jurnal Akuntansi Otomatis: Chart of Accounts, Jurnal Umum, Buku Besar,
-// Neraca Saldo.
+// Neraca Saldo — seluruhnya khusus ADMIN. Di-mount dengan prefix "/journal"
+// + authorize("admin") di routes/index.js.
 const express = require("express");
 const router = express.Router();
 const journalController = require("../controllers/journalController");
 
-router.get("/journal/accounts", journalController.getAccounts);
-router.post("/journal/accounts", journalController.createAccount);
-router.put("/journal/accounts/:id", journalController.updateAccount);
+router.get("/accounts", journalController.getAccounts);
+router.post("/accounts", journalController.createAccount);
+router.put("/accounts/:id", journalController.updateAccount);
 
-router.get("/journal/entries", journalController.getEntries);
-router.post("/journal/entries", journalController.createManualEntry);
-router.get("/journal/entries/:id", journalController.getEntryDetail);
-router.delete("/journal/entries/:id", journalController.deleteEntry);
+router.get("/entries", journalController.getEntries);
+router.post("/entries", journalController.createManualEntry);
+router.get("/entries/:id", journalController.getEntryDetail);
+router.delete("/entries/:id", journalController.deleteEntry);
 
-router.get("/journal/ledger", journalController.getGeneralLedger);
-router.get("/journal/trial-balance", journalController.getTrialBalance);
+router.get("/ledger", journalController.getGeneralLedger);
+router.get("/trial-balance", journalController.getTrialBalance);
 
 module.exports = router;

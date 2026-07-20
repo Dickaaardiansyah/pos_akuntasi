@@ -166,14 +166,18 @@ const transactionModel = {
 
     return Promise.all([
       query(
-        `SELECT COUNT(*) AS total FROM transactions t ${where}`,
+        `SELECT COUNT(*) AS total, COALESCE(SUM(t.final_amount), 0) AS total_revenue
+         FROM transactions t ${where}`,
         params,
-      ).then((r) => r[0]?.total || 0),
+      ).then((r) => ({
+        total: r[0]?.total || 0,
+        totalRevenue: Number(r[0]?.total_revenue || 0),
+      })),
       query(
         `SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       ),
-    ]).then(([total, rows]) => ({ total, rows }));
+    ]).then(([{ total, totalRevenue }, rows]) => ({ total, totalRevenue, rows }));
   },
 
   findById(id) {

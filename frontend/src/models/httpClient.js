@@ -40,6 +40,11 @@ async function request(method, path, body = null, isBlob = false) {
 
   const res = await fetch(`${BASE_URL}${path}`, opts);
 
+  if (res.status === 401) {
+    // Token tidak valid/kadaluarsa — beri tahu AuthContext untuk logout paksa.
+    window.dispatchEvent(new CustomEvent("pos:unauthorized"));
+  }
+
   if (isBlob) {
     if (!res.ok) throw new Error("Gagal mengunduh file");
     return res.blob();
@@ -58,6 +63,9 @@ async function requestFormData(method, path, formData) {
     headers: { Authorization: `Bearer ${getToken()}` },
     body: formData,
   });
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent("pos:unauthorized"));
+  }
   const data = await res.json();
   if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
   return data;

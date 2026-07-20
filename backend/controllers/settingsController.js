@@ -19,7 +19,9 @@ exports.getUsers = asyncHandler(async (req, res) => {
 
 exports.createUser = asyncHandler(async (req, res) => {
   const user = await settingService.createUser(req.body);
-  res.status(201).json({ success: true, data: user, message: "User berhasil dibuat" });
+  res
+    .status(201)
+    .json({ success: true, data: user, message: "User berhasil dibuat" });
 });
 
 exports.updateUser = asyncHandler(async (req, res) => {
@@ -36,7 +38,10 @@ exports.exportTransactionsCSV = asyncHandler(async (req, res) => {
   const { start_date, end_date } = req.query;
   const csv = await settingService.exportTransactionsCSV(start_date, end_date);
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="transaksi_${start_date || "semua"}_${end_date || "semua"}.csv"`);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="transaksi_${start_date || "semua"}_${end_date || "semua"}.csv"`,
+  );
   res.send("\uFEFF" + csv);
 });
 
