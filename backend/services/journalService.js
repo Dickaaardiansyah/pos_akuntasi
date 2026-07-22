@@ -34,6 +34,7 @@ const ACC = {
   BANK: "1150",
   PERSEDIAAN: "1200",
   MODAL_PEMILIK: "3100",
+  PRIVE: "3200",
   PENJUALAN: "4100",
   DISKON_PENJUALAN: "4200",
   PENDAPATAN_LAIN: "4900",
@@ -568,6 +569,57 @@ const journalService = {
       referenceCode: shift.shift_code,
       source: "auto",
       createdBy: shift.closed_by,
+      lines,
+    });
+  },
+
+  // 6b) Modal Usaha — setoran (termasuk Modal Awal) & penarikan (prive).
+  //     Setoran : Dr Kas/Bank,       Cr Modal Pemilik (3100)
+  //     Penarikan: Dr Prive (3200),  Cr Kas/Bank
+  async postCapitalJournal(tx) {
+    const kasCode = tx.target_account === "bank" ? ACC.BANK : ACC.KAS;
+    const label =
+      tx.type === "setoran"
+        ? tx.is_initial
+          ? `Setoran modal awal ${tx.transaction_code}`
+          : `Setoran modal tambahan ${tx.transaction_code}`
+        : `Penarikan modal (prive) ${tx.transaction_code}`;
+
+    const lines =
+      tx.type === "setoran"
+        ? [
+            {
+              account_code: kasCode,
+              debit: tx.amount,
+              description: label,
+            },
+            {
+              account_code: ACC.MODAL_PEMILIK,
+              credit: tx.amount,
+              description: label,
+            },
+          ]
+        : [
+            {
+              account_code: ACC.PRIVE,
+              debit: tx.amount,
+              description: label,
+            },
+            {
+              account_code: kasCode,
+              credit: tx.amount,
+              description: label,
+            },
+          ];
+
+    return journalService.postEntry({
+      entryDate: tx.transaction_date,
+      description: tx.description || label,
+      referenceType: "capital",
+      referenceId: tx.id,
+      referenceCode: tx.transaction_code,
+      source: "auto",
+      createdBy: tx.recorded_by,
       lines,
     });
   },

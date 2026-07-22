@@ -33,5 +33,6 @@ router.use(
   require("./stockMutation.routes"),
 );
 router.use("/journal", authorize("admin"), require("./journal.routes"));
+router.use("/capital", authorize("admin"), require("./capital.routes"));
 
 module.exports = router;

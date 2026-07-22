@@ -7,6 +7,7 @@
 import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { journalModel } from "../models/journalModel";
+import { capitalModel } from "../models/capitalModel";
 import { useAuth } from "../context/AuthContext";
 
 function today() {
@@ -14,7 +15,7 @@ function today() {
 }
 
 export function useJournalPresenter() {
-  const [tab, setTab] = useState("jurnal"); // coa | jurnal | buku-besar | neraca
+  const [tab, setTab] = useState("jurnal"); // coa | jurnal | buku-besar | neraca | modal
 
   // ─── Chart of Accounts ────────────────────────────────────────────────
   const [accounts, setAccounts] = useState([]);
@@ -227,6 +228,106 @@ export function useJournalPresenter() {
     if (tab === "neraca") loadTrialBalance();
   }, [tab, loadTrialBalance]);
 
+  // ─── Modal Usaha (Modal Awal, setoran & penarikan modal) ─────────────────
+  const [capitalSummary, setCapitalSummary] = useState(null);
+  const [capitalSummaryLoading, setCapitalSummaryLoading] = useState(true);
+  const [capitalTx, setCapitalTx] = useState([]);
+  const [capitalTxTotal, setCapitalTxTotal] = useState(0);
+  const [capitalTxPage, setCapitalTxPage] = useState(1);
+  const [capitalTxLoading, setCapitalTxLoading] = useState(true);
+
+  const [capitalForm, setCapitalForm] = useState({
+    transaction_date: today(),
+    type: "setoran",
+    target_account: "kas",
+    amount: "",
+    description: "",
+  });
+  const [capitalSubmitting, setCapitalSubmitting] = useState(false);
+
+  const loadCapitalSummary = useCallback(async () => {
+    setCapitalSummaryLoading(true);
+    try {
+      const res = await capitalModel.getSummary();
+      setCapitalSummary(res.data);
+    } catch {
+      toast.error("Gagal memuat ringkasan Modal Usaha");
+    } finally {
+      setCapitalSummaryLoading(false);
+    }
+  }, []);
+
+  const loadCapitalTx = useCallback(async () => {
+    setCapitalTxLoading(true);
+    try {
+      const res = await capitalModel.getTransactions({
+        page: capitalTxPage,
+        limit: 20,
+      });
+      setCapitalTx(res.data);
+      setCapitalTxTotal(res.total);
+    } catch {
+      toast.error("Gagal memuat riwayat Modal Usaha");
+    } finally {
+      setCapitalTxLoading(false);
+    }
+  }, [capitalTxPage]);
+
+  useEffect(() => {
+    if (tab === "modal") {
+      loadCapitalSummary();
+      loadCapitalTx();
+    }
+  }, [tab, loadCapitalSummary, loadCapitalTx]);
+
+  function updateCapitalForm(field, value) {
+    setCapitalForm((f) => ({ ...f, [field]: value }));
+  }
+
+  // is_initial otomatis true hanya jika belum pernah ada Modal Awal —
+  // supaya tombol "Simpan sebagai Modal Awal" hanya relevan sekali saja.
+  async function submitCapital(isInitial) {
+    if (!capitalForm.transaction_date) {
+      toast.error("Tanggal wajib diisi");
+      return false;
+    }
+    if (!capitalForm.amount || Number(capitalForm.amount) <= 0) {
+      toast.error("Jumlah harus lebih dari 0");
+      return false;
+    }
+    setCapitalSubmitting(true);
+    try {
+      await capitalModel.createTransaction({
+        transaction_date: capitalForm.transaction_date,
+        type: isInitial ? "setoran" : capitalForm.type,
+        target_account: capitalForm.target_account,
+        amount: Number(capitalForm.amount),
+        description: capitalForm.description,
+        is_initial: !!isInitial,
+      });
+      toast.success(
+        isInitial
+          ? "Modal awal berhasil dicatat"
+          : "Transaksi modal berhasil dicatat",
+      );
+      setCapitalForm({
+        transaction_date: today(),
+        type: "setoran",
+        target_account: "kas",
+        amount: "",
+        description: "",
+      });
+      loadCapitalSummary();
+      loadCapitalTx();
+      return true;
+    } catch (e) {
+      toast.error(e.message);
+      return false;
+    } finally {
+      setCapitalSubmitting(false);
+    }
+  }
+
   return {
     tab,
     setTab,
@@ -276,5 +377,17 @@ export function useJournalPresenter() {
     setTrialBalanceDate,
     trialBalance,
     trialBalanceLoading,
+
+    capitalSummary,
+    capitalSummaryLoading,
+    capitalTx,
+    capitalTxTotal,
+    capitalTxPage,
+    setCapitalTxPage,
+    capitalTxLoading,
+    capitalForm,
+    updateCapitalForm,
+    capitalSubmitting,
+    submitCapital,
   };
 }
