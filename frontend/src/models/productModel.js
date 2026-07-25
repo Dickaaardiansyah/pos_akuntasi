@@ -8,9 +8,13 @@ export const productModel = {
   create: (payload) => httpClient.post("/products", payload),
   update: (id, payload) => httpClient.put(`/products/${id}`, payload),
   remove: (id) => httpClient.delete(`/products/${id}`),
-  updateStock: (id, payload) => httpClient.put(`/products/${id}/stock`, payload),
+  updateStock: (id, payload) =>
+    httpClient.put(`/products/${id}/stock`, payload),
   getStockHistory: (id) => httpClient.get(`/products/${id}/stock-history`),
 
   listCategories: () => httpClient.get("/categories"),
   createCategory: (payload) => httpClient.post("/categories", payload),
+
+  listUnits: () => httpClient.get("/units"),
+  createUnit: (payload) => httpClient.post("/units", payload),
 };

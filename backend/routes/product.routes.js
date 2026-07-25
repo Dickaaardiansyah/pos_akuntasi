@@ -39,4 +39,9 @@ router.post(
   productController.createCategory,
 );
 
+// Satuan (units) — GET dibuka untuk semua role login (kasir butuh baca satuan
+// produk), POST khusus admin karena hanya dipakai dari form Produk.
+router.get("/units", productController.getAllUnits);
+router.post("/units", authorize("admin"), productController.createUnit);
+
 module.exports = router;

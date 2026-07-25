@@ -6,6 +6,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const { query, queryOne, transaction } = require("../config/database");
 
+// Menentukan harga satuan yang benar-benar dipakai untuk suatu item:
+// kasir memilih manual "eceran" atau "grosir" per item saat transaksi
+// (lihat useCashierPresenter.js). Kalau kasir minta grosir tapi produk itu
+// tidak punya harga grosir (NULL/0), otomatis jatuh ke harga eceran — dan
+// price_type yang DICATAT mengikuti harga yang benar-benar dipakai, supaya
+// laporan tetap akurat.
+function resolveItemPrice(product, requestedPriceType) {
+  const wholesale = parseFloat(product.price_wholesale);
+  if (requestedPriceType === "wholesale" && wholesale > 0) {
+    return { unitPrice: wholesale, priceType: "wholesale" };
+  }
+  return { unitPrice: parseFloat(product.price), priceType: "retail" };
+}
+
 const transactionModel = {
   /**
    * Menjalankan seluruh proses checkout dalam satu transaksi DB:
@@ -17,11 +31,13 @@ const transactionModel = {
     paymentMethod,
     paymentAmount,
     customerName,
+    customerId,
     cashierName,
     discountAmount,
     notes,
     transactionCode,
     occurredAt,
+    openBill, // { invoiceCode, dueDate, invoiceDate } — hanya diisi jika paymentMethod === 'open_bill'
   }) {
     return transaction(async (conn) => {
       const productCache = {};
@@ -42,22 +58,36 @@ const transactionModel = {
       }
 
       let totalAmount = 0;
-      for (const item of items)
-        totalAmount +=
-          parseFloat(productCache[item.product_id].price) * item.quantity;
+      for (const item of items) {
+        const { unitPrice } = resolveItemPrice(
+          productCache[item.product_id],
+          item.price_type,
+        );
+        totalAmount += unitPrice * item.quantity;
+      }
 
       const discount = parseFloat(discountAmount) || 0;
       const finalAmount = totalAmount - discount;
-      const paid = parseFloat(paymentAmount) || finalAmount;
-      const change = paid - finalAmount;
-      if (paid < finalAmount)
+      const isOpenBill = paymentMethod === "open_bill";
+
+      // Open Bill: pembayaran di kasir bersifat DP (boleh 0 s/d total, sisanya
+      // jadi piutang). Metode lain: harus dibayar lunas di kasir seperti biasa.
+      const paid = isOpenBill
+        ? Math.min(parseFloat(paymentAmount) || 0, finalAmount)
+        : parseFloat(paymentAmount) || finalAmount;
+      const change = isOpenBill ? 0 : paid - finalAmount;
+      if (!isOpenBill && paid < finalAmount)
         throw new Error("Jumlah pembayaran kurang dari total");
+      if (isOpenBill && parseFloat(paymentAmount) > finalAmount)
+        throw new Error("Jumlah DP tidak boleh melebihi total tagihan");
+      if (isOpenBill && !customerName)
+        throw new Error("Pelanggan wajib dipilih untuk transaksi Open Bill");
 
       const [txResult] = await conn.execute(
         `INSERT INTO transactions
            (transaction_code, total_amount, discount_amount, tax_amount, final_amount,
-            payment_method, payment_amount, change_amount, customer_name, cashier_name, notes, status, created_at)
-         VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)`,
+            payment_method, payment_amount, change_amount, customer_name, customer_id, cashier_name, notes, status, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)`,
         [
           transactionCode,
           totalAmount,
@@ -67,6 +97,7 @@ const transactionModel = {
           paid,
           change,
           customerName || "",
+          customerId || null,
           cashierName || "Kasir",
           notes || "",
           occurredAt,
@@ -78,20 +109,25 @@ const transactionModel = {
 
       for (const item of items) {
         const product = productCache[item.product_id];
-        const subtotal = parseFloat(product.price) * item.quantity;
+        const { unitPrice, priceType } = resolveItemPrice(
+          product,
+          item.price_type,
+        );
+        const subtotal = unitPrice * item.quantity;
         const newStock = product.stock - item.quantity;
 
         await conn.execute(
           `INSERT INTO transaction_items
-             (transaction_id, product_id, product_name, product_barcode, quantity, unit_price, unit_cost, discount, subtotal, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+             (transaction_id, product_id, product_name, product_barcode, quantity, unit_price, price_type, unit_cost, discount, subtotal, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
           [
             transactionId,
             product.id,
             product.name,
             product.barcode,
             item.quantity,
-            product.price,
+            unitPrice,
+            priceType,
             product.cost_price,
             subtotal,
             occurredAt,
@@ -121,11 +157,50 @@ const transactionModel = {
           product_name: product.name,
           product_barcode: product.barcode,
           quantity: item.quantity,
-          unit_price: parseFloat(product.price),
+          unit_price: unitPrice,
+          price_type: priceType,
           unit_cost: parseFloat(product.cost_price || 0),
           subtotal,
           unit: product.unit || "pcs",
         });
+      }
+
+      let receivable = null;
+      if (isOpenBill && openBill) {
+        // Sisa piutang = total tagihan - DP yang sudah dibayar di kasir.
+        // Faktur langsung masuk ke daftar Open Bill (Piutang), tertaut ke
+        // transaction_id ini, dalam transaksi DB yang sama dengan penjualan
+        // & pengurangan stok — supaya tidak ada faktur yang "hilang" kalau
+        // salah satu langkah gagal.
+        const status =
+          paid >= finalAmount ? "lunas" : paid > 0 ? "sebagian" : "belum_lunas";
+        const [recResult] = await conn.execute(
+          `INSERT INTO receivables
+             (invoice_code, customer_id, customer_name, transaction_id, amount, paid_amount,
+              invoice_date, due_date, status, notes, recorded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            openBill.invoiceCode,
+            customerId || null,
+            customerName,
+            transactionId,
+            finalAmount,
+            paid,
+            openBill.invoiceDate,
+            openBill.dueDate,
+            status,
+            `Open Bill dari transaksi ${transactionCode}`,
+            cashierName || "Kasir",
+          ],
+        );
+        receivable = {
+          id: recResult.insertId,
+          invoice_code: openBill.invoiceCode,
+          amount: finalAmount,
+          paid_amount: paid,
+          due_date: openBill.dueDate,
+          status,
+        };
       }
 
       return {
@@ -139,9 +214,11 @@ const transactionModel = {
         payment_amount: paid,
         change_amount: change,
         customer_name: customerName || "",
+        customer_id: customerId || null,
         cashier_name: cashierName || "Kasir",
         notes: notes || "",
         status: "completed",
+        receivable,
         created_at: occurredAt,
         items: insertedItems,
       };
@@ -177,7 +254,11 @@ const transactionModel = {
         `SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       ),
-    ]).then(([{ total, totalRevenue }, rows]) => ({ total, totalRevenue, rows }));
+    ]).then(([{ total, totalRevenue }, rows]) => ({
+      total,
+      totalRevenue,
+      rows,
+    }));
   },
 
   findById(id) {

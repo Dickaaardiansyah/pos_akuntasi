@@ -1,8 +1,8 @@
 // src/views/pages/Products.jsx
 import { useState } from "react";
-import { Plus, Pencil, Trash2, PackagePlus, Barcode as BarcodeIcon, Sparkles, Tags } from "lucide-react";
+import { Plus, Pencil, Trash2, PackagePlus, Barcode as BarcodeIcon, Sparkles, Tags, X } from "lucide-react";
 import { useProductsPresenter, useProductFormPresenter } from "../../presenters/useProductsPresenter";
-import { PageLoader, EmptyState, SearchInput, Badge, SectionHeader } from "../components/UI";
+import { PageLoader, EmptyState, SearchInput, Badge, SectionHeader, SearchCreateSelect } from "../components/UI";
 import BarcodeModal from "../components/BarcodeModal";
 import { formatRupiah } from "../../utils/format";
 
@@ -10,12 +10,19 @@ export default function Products() {
   const pr = useProductsPresenter();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [loadingEdit, setLoadingEdit] = useState(false);
   const [stockTarget, setStockTarget] = useState(null);
   const [labelProduct, setLabelProduct] = useState(null);
   const [showLabelAll, setShowLabelAll] = useState(false);
 
   function openCreate() { setEditing(null); setShowForm(true); }
-  function openEdit(product) { setEditing(product); setShowForm(true); }
+  async function openEdit(product) {
+    setLoadingEdit(true);
+    const full = await pr.fetchProductForEdit(product);
+    setLoadingEdit(false);
+    setEditing(full);
+    setShowForm(true);
+  }
 
   if (pr.loading) return <PageLoader text="Memuat produk..." />;
 
@@ -71,7 +78,7 @@ export default function Products() {
                       <div className="flex gap-2">
                         <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setLabelProduct(product)} title="Cetak label"><Tags size={14} /></button>
                         <button className="btn btn-ghost btn-icon btn-sm" onClick={() => setStockTarget(product)} title="Sesuaikan stok"><BarcodeIcon size={14} /></button>
-                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(product)}><Pencil size={14} /></button>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => openEdit(product)} disabled={loadingEdit}><Pencil size={14} /></button>
                         <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pr.deleteProduct(product)}><Trash2 size={14} /></button>
                       </div>
                     </td>
@@ -87,6 +94,9 @@ export default function Products() {
         <ProductFormModal
           editProduct={editing}
           categories={pr.categories}
+          units={pr.units}
+          onCreateCategory={pr.addCategory}
+          onCreateUnit={pr.addUnit}
           onSuccess={pr.reload}
           onClose={() => setShowForm(false)}
         />
@@ -106,8 +116,21 @@ export default function Products() {
   );
 }
 
-function ProductFormModal({ editProduct, categories, onSuccess, onClose }) {
+function ProductFormModal({ editProduct, categories, units, onCreateCategory, onCreateUnit, onSuccess, onClose }) {
   const f = useProductFormPresenter(editProduct, onSuccess, onClose);
+  const [categoryQuery, setCategoryQuery] = useState(f.form.category_name || "");
+  const [unitQuery, setUnitQuery] = useState(f.form.unit || "");
+
+  function selectCategory(option) {
+    f.setField("category_id", option.id);
+    f.setField("category_name", option.name);
+    setCategoryQuery(option.name);
+  }
+
+  function selectBaseUnit(option) {
+    f.setField("unit", option.name);
+    setUnitQuery(option.name);
+  }
 
   return (
     <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -134,39 +157,83 @@ function ProductFormModal({ editProduct, categories, onSuccess, onClose }) {
             </div>
             <div className="form-group">
               <label className="form-label">Kategori</label>
-              <select className="form-select" value={f.form.category_id || ""} onChange={(e) => f.setField("category_id", e.target.value)}>
-                <option value="">Pilih kategori</option>
-                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <SearchCreateSelect
+                options={categories}
+                value={categoryQuery}
+                onInputChange={(text) => { setCategoryQuery(text); f.setField("category_id", ""); }}
+                onSelect={selectCategory}
+                onCreate={onCreateCategory}
+                placeholder="Cari atau buat kategori baru"
+              />
             </div>
           </div>
 
           <div className="grid-2">
             <div className="form-group">
-              <label className="form-label">Harga Jual</label>
+              <label className="form-label">Harga Eceran <span className="text-danger">*</span></label>
               <input type="number" className="form-input" value={f.form.price} onChange={(e) => f.setField("price", e.target.value)} />
+              <div className="form-hint">Harga jual normal per satuan dasar</div>
             </div>
+            <div className="form-group">
+              <label className="form-label">Harga Grosir (opsional)</label>
+              <input type="number" className="form-input" value={f.form.price_wholesale} onChange={(e) => f.setField("price_wholesale", e.target.value)} placeholder="Kosongkan jika sama dengan harga eceran" />
+              <div className="form-hint">Dipilih manual oleh kasir saat transaksi grosir</div>
+            </div>
+          </div>
+
+          <div className="grid-2">
             <div className="form-group">
               <label className="form-label">Harga Modal</label>
               <input type="number" className="form-input" value={f.form.cost_price} onChange={(e) => f.setField("cost_price", e.target.value)} />
             </div>
-          </div>
-
-          <div className="grid-2">
             {!editProduct && (
               <div className="form-group">
                 <label className="form-label">Stok Awal</label>
                 <input type="number" className="form-input" value={f.form.stock} onChange={(e) => f.setField("stock", e.target.value)} />
               </div>
             )}
+          </div>
+
+          <div className="grid-2">
             <div className="form-group">
               <label className="form-label">Stok Minimum</label>
               <input type="number" className="form-input" value={f.form.min_stock} onChange={(e) => f.setField("min_stock", e.target.value)} />
             </div>
             <div className="form-group">
-              <label className="form-label">Satuan</label>
-              <input className="form-input" value={f.form.unit} onChange={(e) => f.setField("unit", e.target.value)} placeholder="pcs, botol, kg, dll" />
+              <label className="form-label">Satuan Dasar</label>
+              <SearchCreateSelect
+                options={units}
+                value={unitQuery}
+                onInputChange={(text) => { setUnitQuery(text); f.setField("unit", text); }}
+                onSelect={selectBaseUnit}
+                onCreate={onCreateUnit}
+                placeholder="pcs, botol, kg, dll"
+              />
+              <div className="form-hint">Satuan ini yang dipakai untuk mencatat stok</div>
             </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Satuan Tambahan &amp; Konversi (opsional)</label>
+            <div className="form-hint mb-2">
+              Mis. jika satuan dasar adalah PCS, tambahkan BOX = 12 supaya 1 BOX setara 12 PCS.
+            </div>
+            <div className="unit-conversion-list">
+              {f.form.additional_units.map((row, index) => (
+                <UnitConversionRow
+                  key={index}
+                  row={row}
+                  units={units}
+                  baseUnitName={f.form.unit || "satuan dasar"}
+                  onCreateUnit={onCreateUnit}
+                  onChange={(patch) => f.updateUnitRow(index, patch)}
+                  onRemove={() => f.removeUnitRow(index)}
+                />
+              ))}
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={f.addUnitRow}>
+              <Plus size={14} /> Tambah Satuan
+            </button>
           </div>
 
           <div className="form-group">
@@ -181,6 +248,42 @@ function ProductFormModal({ editProduct, categories, onSuccess, onClose }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function UnitConversionRow({ row, units, baseUnitName, onCreateUnit, onChange, onRemove }) {
+  const [query, setQuery] = useState(row.unit_name || "");
+
+  function selectUnit(option) {
+    onChange({ unit_id: option.id, unit_name: option.name });
+    setQuery(option.name);
+  }
+
+  return (
+    <div className="unit-conversion-row">
+      <div className="unit-conversion-row__unit">
+        <SearchCreateSelect
+          options={units}
+          value={query}
+          onInputChange={(text) => { setQuery(text); onChange({ unit_id: null, unit_name: text }); }}
+          onSelect={selectUnit}
+          onCreate={onCreateUnit}
+          placeholder="Nama satuan"
+        />
+      </div>
+      <span className="unit-conversion-row__equals">=</span>
+      <input
+        type="number"
+        className="form-input unit-conversion-row__qty"
+        value={row.conversion_qty}
+        onChange={(e) => onChange({ conversion_qty: e.target.value })}
+        placeholder="0"
+      />
+      <span className="unit-conversion-row__base">{baseUnitName}</span>
+      <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onRemove}>
+        <X size={14} />
+      </button>
     </div>
   );
 }

@@ -34,5 +34,14 @@ router.use(
 );
 router.use("/journal", authorize("admin"), require("./journal.routes"));
 router.use("/capital", authorize("admin"), require("./capital.routes"));
+// Piutang/Open Bill: kasir juga perlu akses untuk menerima pembayaran saat
+// pelanggan datang membayar tagihan, jadi tidak admin-only seperti modul
+// akuntansi lainnya.
+router.use(
+  "/receivables",
+  authorize("admin", "cashier"),
+  require("./receivable.routes"),
+);
+router.use("/payables", authorize("admin"), require("./payable.routes"));
 
 module.exports = router;

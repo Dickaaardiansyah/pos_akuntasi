@@ -5,6 +5,7 @@ import {
   LayoutDashboard, ShoppingCart, Package, Receipt, FileBarChart2,
   Truck, FileSpreadsheet, Settings as SettingsIcon, Store, LogOut,
   ClipboardCheck, ArrowLeftRight, Wallet, BookOpen, Users, Lock,
+  Coins, Landmark,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useShift } from "../../context/ShiftContext";
@@ -32,6 +33,8 @@ const NAV_SECTIONS = [
     items: [
       { to: "/laporan", icon: FileBarChart2, label: "Laporan", roles: ["admin"] },
       { to: "/laba-rugi", icon: FileSpreadsheet, label: "Laba Rugi", roles: ["admin"] },
+      { to: "/piutang", icon: Coins, label: "Open Bill", roles: ["admin", "cashier"] },
+      { to: "/utang", icon: Landmark, label: "Pembelian Dan Utang", roles: ["admin"] },
       { to: "/kas-kecil", icon: Wallet, label: "Kas Kecil", cashierLabel: "Biaya", roles: ["admin", "cashier"] },
       { to: "/jurnal", icon: BookOpen, label: "Jurnal Akuntansi", roles: ["admin"] },
     ],

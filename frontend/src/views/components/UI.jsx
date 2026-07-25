@@ -5,7 +5,8 @@
 // diambil dari class CSS semantik (lihat src/styles/components.css),
 // bukan dari inline style seperti pada versi sebelumnya.
 // ─────────────────────────────────────────────────────────────────────────────
-import { X, AlertTriangle, CheckCircle, Info } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { X, AlertTriangle, CheckCircle, Info, Search, Plus } from "lucide-react";
 
 export function Spinner({ size = 20, tone = "accent" }) {
   return <div className={`ui-spinner ui-spinner--${tone}`} style={{ width: size, height: size }} />;
@@ -150,6 +151,112 @@ export function Pagination({ page, totalPages, total, limit, onPageChange }) {
         <button className="btn btn-ghost btn-sm" onClick={() => onPageChange(page + 1)} disabled={page === totalPages}>›</button>
         <button className="btn btn-ghost btn-sm" onClick={() => onPageChange(totalPages)} disabled={page === totalPages}>»</button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Kombobox "cari atau buat data baru" — dipakai untuk field Kategori & Satuan
+ * pada form Produk supaya admin tidak perlu pindah halaman hanya untuk
+ * menambah satu kategori/satuan baru (lihat referensi UX: ketik nama, kalau
+ * belum ada tampilkan tombol "Simpan '...' sebagai data baru?").
+ *
+ * @param {Array<{id:number,name:string}>} options
+ * @param {string} value - nama yang sedang terpilih/diketik (controlled dari parent)
+ * @param {(text:string)=>void} onInputChange - dipanggil setiap kali teks berubah
+ * @param {(option:{id:number,name:string})=>void} onSelect - dipanggil saat memilih data yang sudah ada
+ * @param {(name:string)=>Promise<{id:number,name:string}>} onCreate - simpan data baru ke server
+ */
+export function SearchCreateSelect({
+  options,
+  value,
+  onInputChange,
+  onSelect,
+  onCreate,
+  placeholder = "Cari...",
+  disabled = false,
+}) {
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    function handleOutsideClick(e) {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  const query = (value || "").trim();
+  const filtered = query
+    ? options.filter((o) => o.name.toLowerCase().includes(query.toLowerCase()))
+    : options;
+  const exactMatch = options.some((o) => o.name.toLowerCase() === query.toLowerCase());
+
+  function handleSelect(option) {
+    onSelect(option);
+    setOpen(false);
+  }
+
+  async function handleCreate() {
+    if (!query || creating) return;
+    setCreating(true);
+    try {
+      const created = await onCreate(query);
+      handleSelect(created);
+    } catch (e) {
+      // biarkan pemanggil (presenter) yang menampilkan toast error
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <div className="search-create-select" ref={wrapRef}>
+      <div className="search-create-select__input-wrap">
+        <input
+          className="form-input"
+          value={value || ""}
+          onChange={(e) => { onInputChange(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          placeholder={placeholder}
+          disabled={disabled}
+          autoComplete="off"
+        />
+        <Search size={14} className="search-create-select__icon" />
+      </div>
+      {open && !disabled && (
+        <div className="search-create-select__dropdown">
+          {filtered.length > 0 ? (
+            <div className="search-create-select__list">
+              {filtered.map((o) => (
+                <button
+                  type="button"
+                  key={o.id}
+                  className="search-create-select__item"
+                  onClick={() => handleSelect(o)}
+                >
+                  {o.name}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="search-create-select__empty">Tidak ditemukan data yang cocok</div>
+          )}
+          {query && !exactMatch && (
+            <button
+              type="button"
+              className="search-create-select__create"
+              onClick={handleCreate}
+              disabled={creating}
+            >
+              <Plus size={14} />
+              {creating ? "Menyimpan..." : `Simpan "${query}" sebagai data baru?`}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

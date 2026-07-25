@@ -33,6 +33,7 @@ const ACC = {
   KAS: "1100",
   BANK: "1150",
   PERSEDIAAN: "1200",
+  PIUTANG: "1300",
   MODAL_PEMILIK: "3100",
   PRIVE: "3200",
   PENJUALAN: "4100",
@@ -375,19 +376,42 @@ const journalService = {
   // 1) Penjualan (checkout kasir) — Dr Kas/Bank + Dr Diskon, Cr Penjualan;
   //    Dr HPP, Cr Persediaan (jika ada harga modal).
   async postSaleJournal(tx) {
-    const kasCode = tx.payment_method === "cash" ? ACC.KAS : ACC.BANK;
-    const lines = [
-      {
+    const lines = [];
+
+    if (tx.payment_method === "open_bill") {
+      // Open Bill: bagian yang sudah dibayar (DP) masuk Kas, sisanya jadi
+      // Piutang Usaha — supaya jurnal tetap balance baik untuk DP sebagian
+      // maupun Open Bill penuh (DP = 0).
+      const dp = round2(Number(tx.payment_amount) || 0);
+      const piutang = round2(Number(tx.final_amount) - dp);
+      if (dp > 0) {
+        lines.push({
+          account_code: ACC.KAS,
+          debit: dp,
+          description: `Uang muka (DP) penjualan Open Bill ${tx.transaction_code}`,
+        });
+      }
+      if (piutang > 0) {
+        lines.push({
+          account_code: ACC.PIUTANG,
+          debit: piutang,
+          description: `Piutang Open Bill ${tx.transaction_code}`,
+        });
+      }
+    } else {
+      const kasCode = tx.payment_method === "cash" ? ACC.KAS : ACC.BANK;
+      lines.push({
         account_code: kasCode,
         debit: tx.final_amount,
         description: `Penerimaan penjualan ${tx.transaction_code}`,
-      },
-      {
-        account_code: ACC.PENJUALAN,
-        credit: tx.total_amount,
-        description: `Penjualan ${tx.transaction_code}`,
-      },
-    ];
+      });
+    }
+
+    lines.push({
+      account_code: ACC.PENJUALAN,
+      credit: tx.total_amount,
+      description: `Penjualan ${tx.transaction_code}`,
+    });
     if (Number(tx.discount_amount) > 0) {
       lines.push({
         account_code: ACC.DISKON_PENJUALAN,
@@ -421,6 +445,37 @@ const journalService = {
       referenceCode: tx.transaction_code,
       source: "auto",
       createdBy: tx.cashier_name,
+      lines,
+    });
+  },
+
+  // 1b) Pembayaran/cicilan Piutang Open Bill — Dr Kas/Bank, Cr Piutang Usaha.
+  // Dipanggil dari receivableService.recordPayment() setelah pembayaran
+  // tersimpan (best-effort, sama seperti postSaleJournal).
+  async postReceivablePaymentJournal(payment, receivable) {
+    const kasCode = payment.payment_method === "cash" ? ACC.KAS : ACC.BANK;
+    const amount = round2(Number(payment.amount));
+    if (amount <= 0) return null;
+    const lines = [
+      {
+        account_code: kasCode,
+        debit: amount,
+        description: `Pembayaran piutang ${receivable.invoice_code}`,
+      },
+      {
+        account_code: ACC.PIUTANG,
+        credit: amount,
+        description: `Pembayaran piutang ${receivable.invoice_code}`,
+      },
+    ];
+    return journalService.postEntry({
+      entryDate: payment.payment_date || toLocalDatetime().slice(0, 10),
+      description: `Pembayaran piutang ${receivable.invoice_code} — ${receivable.customer_name}`,
+      referenceType: "receivable_payment",
+      referenceId: receivable.id,
+      referenceCode: receivable.invoice_code,
+      source: "auto",
+      createdBy: payment.recorded_by,
       lines,
     });
   },

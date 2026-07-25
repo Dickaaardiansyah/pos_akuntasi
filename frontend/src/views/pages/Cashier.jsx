@@ -71,6 +71,9 @@ function CashierPOS() {
                 <div className="product-category">{product.category_name || "Lainnya"}</div>
                 <div className="product-name">{product.name}</div>
                 <div className="product-price">{formatRupiah(product.price)}</div>
+                {Number(product.price_wholesale) > 0 && (
+                  <div className="product-price-wholesale">Grosir: {formatRupiah(product.price_wholesale)}</div>
+                )}
                 <div className="product-stock">Stok: {product.stock} {product.unit}</div>
               </div>
             ))}
@@ -102,6 +105,20 @@ function CashierPOS() {
                 <div style={{ flex: 1 }}>
                   <div className="cart-item-name">{item.name}</div>
                   <div className="cart-item-price">{formatRupiah(item.price)} x {item.qty}</div>
+                  {Number(item.price_wholesale) > 0 && (
+                    <div className="cart-item-price-toggle">
+                      <button
+                        type="button"
+                        className={`price-type-btn ${item.priceType !== "wholesale" ? "price-type-btn--active" : ""}`}
+                        onClick={() => p.setItemPriceType(item.id, "retail")}
+                      >Eceran</button>
+                      <button
+                        type="button"
+                        className={`price-type-btn ${item.priceType === "wholesale" ? "price-type-btn--active" : ""}`}
+                        onClick={() => p.setItemPriceType(item.id, "wholesale")}
+                      >Grosir</button>
+                    </div>
+                  )}
                 </div>
                 <button className="cart-qty-btn" onClick={() => p.changeQty(item.id, -1)}><Minus size={12} /></button>
                 <span className="cart-qty">{item.qty}</span>
@@ -162,7 +179,9 @@ function CashierPOS() {
               </div>
 
               <div className="form-group">
-                <label className="form-label">Jumlah Dibayar</label>
+                <label className="form-label">
+                  {p.paymentMethod === "open_bill" ? "Jumlah DP (boleh Rp0)" : "Jumlah Dibayar"}
+                </label>
                 <input
                   type="number" className="form-input" value={p.paymentAmount}
                   onChange={(e) => p.setPaymentAmount(e.target.value)}
@@ -176,10 +195,50 @@ function CashierPOS() {
                 </div>
               )}
 
-              <div className="form-group">
-                <label className="form-label">Nama Pelanggan (opsional)</label>
-                <input className="form-input" value={p.customerName} onChange={(e) => p.setCustomerName(e.target.value)} />
-              </div>
+              {p.paymentMethod === "open_bill" && (
+                <div className="statement-row">
+                  <span>Sisa Piutang</span>
+                  <span className="statement-value">
+                    {formatRupiah(Math.max(p.total - (parseFloat(p.paymentAmount) || 0), 0))}
+                  </span>
+                </div>
+              )}
+
+              {p.paymentMethod === "open_bill" ? (
+                <>
+                  <div className="form-group">
+                    <label className="form-label">Pelanggan Terdaftar</label>
+                    <select
+                      className="form-select"
+                      value={p.selectedCustomerId}
+                      onChange={(e) => p.selectCustomer(e.target.value)}
+                    >
+                      <option value="">— Pilih dari daftar pelanggan —</option>
+                      {p.customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Nama Pelanggan *</label>
+                    <input
+                      className="form-input" value={p.customerName}
+                      onChange={(e) => { p.setCustomerName(e.target.value); }}
+                      placeholder="Ketik nama pelanggan baru, atau pilih dari daftar di atas"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Jatuh Tempo *</label>
+                    <input
+                      type="date" className="form-input" value={p.dueDate}
+                      onChange={(e) => p.setDueDate(e.target.value)}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="form-group">
+                  <label className="form-label">Nama Pelanggan (opsional)</label>
+                  <input className="form-input" value={p.customerName} onChange={(e) => p.setCustomerName(e.target.value)} />
+                </div>
+              )}
             </div>
             <div className="modal-footer">
               <button className="btn btn-ghost" onClick={() => p.setShowPayment(false)}>Batal</button>
@@ -205,7 +264,17 @@ function CashierPOS() {
             <div className="modal-body">
               <div className="statement-row"><span>Kode Transaksi</span><span className="font-mono">{p.lastReceipt.transaction_code}</span></div>
               <div className="statement-row statement-row--total"><span>Total</span><span className="statement-value">{formatRupiah(p.lastReceipt.final_amount)}</span></div>
-              <div className="statement-row"><span>Kembalian</span><span className="statement-value">{formatRupiah(p.lastReceipt.change_amount)}</span></div>
+              {p.lastReceipt.payment_method === "open_bill" ? (
+                <>
+                  <div className="statement-row"><span>DP Dibayar</span><span className="statement-value">{formatRupiah(p.lastReceipt.payment_amount)}</span></div>
+                  <div className="statement-row"><span>Sisa Piutang</span><span className="statement-value">{formatRupiah(p.lastReceipt.final_amount - p.lastReceipt.payment_amount)}</span></div>
+                  {p.lastReceipt.receivable && (
+                    <div className="statement-row"><span>No. Faktur Open Bill</span><span className="font-mono">{p.lastReceipt.receivable.invoice_code}</span></div>
+                  )}
+                </>
+              ) : (
+                <div className="statement-row"><span>Kembalian</span><span className="statement-value">{formatRupiah(p.lastReceipt.change_amount)}</span></div>
+              )}
             </div>
             <div className="modal-footer">
               <button className="btn btn-ghost" onClick={() => p.setLastReceipt(null)}>Tutup</button>

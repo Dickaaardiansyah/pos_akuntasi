@@ -61,6 +61,7 @@ const productModel = {
     description,
     categoryId,
     price,
+    priceWholesale,
     costPrice,
     stock,
     minStock,
@@ -68,14 +69,15 @@ const productModel = {
   }) {
     return insert(
       `INSERT INTO products
-        (barcode, name, description, category_id, price, cost_price, stock, min_stock, unit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (barcode, name, description, category_id, price, price_wholesale, cost_price, stock, min_stock, unit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         barcode,
         name,
         description || "",
         categoryId || null,
         price,
+        priceWholesale || null,
         costPrice || 0,
         stock || 0,
         minStock || 5,
@@ -87,7 +89,7 @@ const productModel = {
   update(id, existing, patch) {
     return execute(
       `UPDATE products
-       SET barcode=?, name=?, description=?, category_id=?, price=?, cost_price=?, min_stock=?, unit=?, is_active=?
+       SET barcode=?, name=?, description=?, category_id=?, price=?, price_wholesale=?, cost_price=?, min_stock=?, unit=?, is_active=?
        WHERE id=?`,
       [
         patch.barcode ?? existing.barcode,
@@ -97,6 +99,9 @@ const productModel = {
           ? patch.categoryId
           : existing.category_id,
         patch.price ?? existing.price,
+        patch.priceWholesale !== undefined
+          ? patch.priceWholesale
+          : existing.price_wholesale,
         patch.costPrice ?? existing.cost_price,
         patch.minStock ?? existing.min_stock,
         patch.unit ?? existing.unit,

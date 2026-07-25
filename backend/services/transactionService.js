@@ -19,7 +19,22 @@ function generateTransactionCode() {
   const pad = (n) => String(n).padStart(2, "0");
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
   const rand = Math.floor(Math.random() * 9000 + 1000);
-  return `TRX${date}${rand}`;
+  return `TSR${date}${rand}`;
+}
+
+// Kode faktur piutang untuk transaksi Open Bill — ditautkan ke transaction_code
+// yang sudah unik, supaya tidak ada risiko tabrakan kode faktur.
+function generateInvoiceCodeFromTx(transactionCode) {
+  return `PIU-${transactionCode}`;
+}
+
+// Jatuh tempo default Open Bill: +30 hari dari tanggal transaksi (bisa
+// ditimpa kasir lewat field due_date pada payload checkout).
+function defaultDueDate(fromDate = new Date()) {
+  const d = new Date(fromDate);
+  d.setDate(d.getDate() + 30);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function defaultDateRange(startDate, endDate) {
@@ -38,6 +53,8 @@ const transactionService = {
       payment_method,
       payment_amount,
       customer_name,
+      customer_id,
+      due_date,
       cashier_name,
       discount_amount,
       notes,
@@ -45,17 +62,35 @@ const transactionService = {
     if (!items || items.length === 0)
       throw new ValidationError("Tidak ada produk dalam transaksi");
 
+    if (payment_method === "open_bill" && !customer_name?.trim())
+      throw new ValidationError(
+        "Pelanggan wajib dipilih untuk transaksi Open Bill",
+      );
+
+    const transactionCode = generateTransactionCode();
+    const occurredAt = toLocalDatetime();
+    const openBill =
+      payment_method === "open_bill"
+        ? {
+            invoiceCode: generateInvoiceCodeFromTx(transactionCode),
+            invoiceDate: occurredAt.slice(0, 10),
+            dueDate: due_date || defaultDueDate(),
+          }
+        : null;
+
     try {
       const sale = await transactionModel.createSale({
         items,
         paymentMethod: payment_method,
         paymentAmount: payment_amount,
         customerName: customer_name,
+        customerId: customer_id,
         cashierName: cashier_name,
         discountAmount: discount_amount,
         notes,
-        transactionCode: generateTransactionCode(),
-        occurredAt: toLocalDatetime(),
+        transactionCode,
+        occurredAt,
+        openBill,
       });
 
       // Posting jurnal otomatis (Dr Kas/Bank + Diskon, Cr Penjualan; Dr HPP, Cr
@@ -71,7 +106,7 @@ const transactionService = {
       return sale;
     } catch (e) {
       // Pesan yang berkaitan dengan stok/pembayaran adalah kesalahan pengguna (400)
-      e.status = /tidak|kurang/i.test(e.message) ? 400 : 500;
+      e.status = /tidak|kurang|wajib/i.test(e.message) ? 400 : 500;
       throw e;
     }
   },

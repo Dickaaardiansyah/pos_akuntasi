@@ -22,6 +22,8 @@ import StockMutation from "./views/pages/StockMutation";
 import CashRegister from "./views/pages/CashRegister";
 import Journal from "./views/pages/Journal";
 import Customers from "./views/pages/Customers";
+import Piutang from "./views/pages/Piutang";
+import Utang from "./views/pages/Utang";
 import { PageLoader } from "./views/components/UI";
 
 // Halaman "beranda" masing-masing role setelah login / saat akses ditolak.
@@ -87,6 +89,8 @@ function AppRoutes() {
       <Route path="/mutasi-stok" element={<PrivateLayout adminOnly><StockMutation /></PrivateLayout>} />
       <Route path="/jurnal" element={<PrivateLayout adminOnly><Journal /></PrivateLayout>} />
       <Route path="/laba-rugi" element={<PrivateLayout adminOnly><LabaRugi /></PrivateLayout>} />
+      <Route path="/piutang" element={<PrivateLayout><Piutang /></PrivateLayout>} />
+      <Route path="/utang" element={<PrivateLayout adminOnly><Utang /></PrivateLayout>} />
 
       {/* Halaman yang boleh diakses kasir maupun admin. */}
       <Route path="/kasir" element={<PrivateLayout><Cashier /></PrivateLayout>} />

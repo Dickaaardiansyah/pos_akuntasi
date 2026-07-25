@@ -9,6 +9,7 @@ import toast from "react-hot-toast";
 import { productModel } from "../models/productModel";
 import { transactionModel } from "../models/transactionModel";
 import { settingsModel } from "../models/settingsModel";
+import { customerModel } from "../models/customerModel";
 import { printReceiptSmart } from "../utils/printReceipt";
 import { usePrinterContext } from "../context/PrinterContext";
 
@@ -16,7 +17,15 @@ export const PAYMENT_METHODS = [
   { id: "cash", label: "Tunai" },
   { id: "debit", label: "Debit/Kredit" },
   { id: "qris", label: "QRIS" },
+  { id: "open_bill", label: "Open Bill" },
 ];
+
+// Jatuh tempo default Open Bill: +30 hari dari hari ini (bisa diubah kasir).
+function defaultDueDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toISOString().slice(0, 10);
+}
 
 export function useCashierPresenter() {
   const [cart, setCart] = useState([]);
@@ -31,6 +40,10 @@ export function useCashierPresenter() {
   const [cashierName, setCashierName] = useState("Kasir");
   const [customerName, setCustomerName] = useState("");
   const [discount, setDiscount] = useState(0);
+  // ── Open Bill: pilih pelanggan terdaftar ATAU ketik nama baru, + jatuh tempo
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [dueDate, setDueDate] = useState(defaultDueDate());
   const [loadingPayment, setLoadingPayment] = useState(false);
   const [lastReceipt, setLastReceipt] = useState(null);
   const [storeSettings, setStoreSettings] = useState({});
@@ -51,6 +64,10 @@ export function useCashierPresenter() {
     settingsModel
       .get()
       .then((r) => setStoreSettings(r.data || {}))
+      .catch(() => {});
+    customerModel
+      .getAll({})
+      .then((r) => setCustomers(r.data))
       .catch(() => {});
     barcodeInputRef.current?.focus();
     try {
@@ -89,7 +106,16 @@ export function useCashierPresenter() {
           i.id === product.id ? { ...i, qty: i.qty + 1 } : i,
         );
       }
-      return [...prev, { ...product, qty: 1 }];
+      return [
+        ...prev,
+        {
+          ...product,
+          qty: 1,
+          priceType: "retail",
+          price: parseFloat(product.price),
+          basePrice: parseFloat(product.price),
+        },
+      ];
     });
     toast.success(`${product.name} ditambahkan`, { duration: 1500 });
   }
@@ -134,6 +160,27 @@ export function useCashierPresenter() {
     setCart((prev) => prev.filter((i) => i.id !== productId));
   }
 
+  // Kasir memilih manual jenis harga per item di keranjang. Kalau produk
+  // belum punya harga grosir, tetap pakai harga eceran dan beri tahu kasir —
+  // ini juga jadi jaring pengaman kalau backend jatuhkan ke eceran (lihat
+  // resolveItemPrice di transactionModel.js backend).
+  function setItemPriceType(productId, priceType) {
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.id !== productId) return item;
+        if (priceType === "wholesale") {
+          const wholesale = parseFloat(item.price_wholesale);
+          if (!wholesale || wholesale <= 0) {
+            toast.error(`${item.name} belum memiliki harga grosir`);
+            return item;
+          }
+          return { ...item, priceType: "wholesale", price: wholesale };
+        }
+        return { ...item, priceType: "retail", price: item.basePrice };
+      }),
+    );
+  }
+
   function clearCart() {
     if (cart.length > 0 && confirm("Kosongkan keranjang?")) {
       setCart([]);
@@ -152,19 +199,51 @@ export function useCashierPresenter() {
       return;
     }
     setPaymentAmount(
-      paymentMethod === "cash" ? Math.ceil(total / 1000) * 1000 : total,
+      paymentMethod === "cash"
+        ? Math.ceil(total / 1000) * 1000
+        : paymentMethod === "open_bill"
+          ? 0
+          : total,
     );
+    if (paymentMethod === "open_bill") setDueDate(defaultDueDate());
     setShowPayment(true);
   }
 
   function selectPaymentMethod(id) {
     setPaymentMethod(id);
-    setPaymentAmount(id === "cash" ? Math.ceil(total / 1000) * 1000 : total);
+    if (id === "open_bill") {
+      // Open Bill: default DP Rp0 (boleh diisi kasir), jatuh tempo +30 hari
+      setPaymentAmount(0);
+      setDueDate(defaultDueDate());
+    } else {
+      setPaymentAmount(id === "cash" ? Math.ceil(total / 1000) * 1000 : total);
+    }
+  }
+
+  function selectCustomer(customerId) {
+    setSelectedCustomerId(customerId);
+    const c = customers.find((c) => String(c.id) === String(customerId));
+    if (c) setCustomerName(c.name);
   }
 
   async function processPayment() {
-    const paidAmount = parseFloat(paymentAmount);
-    if (!paidAmount || paidAmount < total) {
+    const paidAmount = parseFloat(paymentAmount) || 0;
+    const isOpenBill = paymentMethod === "open_bill";
+
+    if (isOpenBill) {
+      if (!customerName.trim()) {
+        toast.error("Pelanggan wajib dipilih untuk Open Bill");
+        return;
+      }
+      if (paidAmount > total) {
+        toast.error("Jumlah DP tidak boleh melebihi total tagihan");
+        return;
+      }
+      if (!dueDate) {
+        toast.error("Tanggal jatuh tempo wajib diisi");
+        return;
+      }
+    } else if (!paidAmount || paidAmount < total) {
       toast.error("Jumlah pembayaran kurang");
       return;
     }
@@ -172,10 +251,16 @@ export function useCashierPresenter() {
     setLoadingPayment(true);
     try {
       const res = await transactionModel.checkout({
-        items: cart.map((i) => ({ product_id: i.id, quantity: i.qty })),
+        items: cart.map((i) => ({
+          product_id: i.id,
+          quantity: i.qty,
+          price_type: i.priceType,
+        })),
         payment_method: paymentMethod,
         payment_amount: paidAmount,
         customer_name: customerName,
+        customer_id: isOpenBill ? selectedCustomerId || null : null,
+        due_date: isOpenBill ? dueDate : undefined,
         cashier_name: cashierName,
         discount_amount: discountAmount,
       });
@@ -186,7 +271,13 @@ export function useCashierPresenter() {
       setShowPayment(false);
       setPaymentAmount("");
       setCustomerName("");
-      toast.success("Transaksi berhasil!");
+      setSelectedCustomerId("");
+      setDueDate(defaultDueDate());
+      toast.success(
+        isOpenBill
+          ? "Transaksi Open Bill berhasil dicatat!"
+          : "Transaksi berhasil!",
+      );
     } catch (e) {
       toast.error(e.message || "Transaksi gagal");
     } finally {
@@ -216,6 +307,9 @@ export function useCashierPresenter() {
     paymentAmount,
     cashierName,
     customerName,
+    customers,
+    selectedCustomerId,
+    dueDate,
     loadingPayment,
     lastReceipt,
     storeSettings,
@@ -228,6 +322,7 @@ export function useCashierPresenter() {
     setDiscount,
     setCashierName,
     setCustomerName,
+    setDueDate,
     setPaymentAmount,
     setShowPayment,
     setLastReceipt,
@@ -236,9 +331,11 @@ export function useCashierPresenter() {
     submitBarcode,
     changeQty,
     removeFromCart,
+    setItemPriceType,
     clearCart,
     openPaymentModal,
     selectPaymentMethod,
+    selectCustomer,
     processPayment,
     printReceipt,
   };

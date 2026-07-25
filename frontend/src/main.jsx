@@ -14,6 +14,7 @@ import "./styles/pages.css";
 import "./styles/stock-ops.css";
 import "./styles/purchase.css";
 import "./styles/shift.css";
+import "./styles/product-form.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

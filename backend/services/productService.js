@@ -5,6 +5,7 @@
 // boleh minus). Controller memanggil service, service memanggil model.
 // ─────────────────────────────────────────────────────────────────────────────
 const productModel = require("../models/productModel");
+const unitModel = require("../models/unitModel");
 
 class ValidationError extends Error {
   constructor(message) {
@@ -16,6 +17,27 @@ class NotFoundError extends Error {
   constructor(message) {
     super(message);
     this.status = 404;
+  }
+}
+
+// Menyimpan satuan tambahan + konversi suatu produk (mis. 1 BOX = 12 PCS),
+// relatif terhadap satuan dasar produk (kolom `unit`). Dipanggil dari
+// createProduct/updateProduct — payload `additional_units` bersifat opsional;
+// kalau tidak dikirim sama sekali, daftar satuan tambahan yang sudah ada
+// TIDAK disentuh (supaya update parsial, mis. hanya ganti harga, tidak
+// menghapus konfigurasi satuan yang sudah diisi sebelumnya).
+async function saveAdditionalUnits(productId, additionalUnits) {
+  if (!Array.isArray(additionalUnits)) return;
+
+  await unitModel.deleteByProductId(productId);
+  const seenUnitIds = new Set();
+  for (const row of additionalUnits) {
+    const unitId = Number(row.unit_id);
+    const conversionQty = Number(row.conversion_qty);
+    if (!unitId || !conversionQty || conversionQty <= 0) continue;
+    if (seenUnitIds.has(unitId)) continue; // satu produk tidak boleh punya satuan yang sama dua kali
+    seenUnitIds.add(unitId);
+    await unitModel.insertProductUnit({ productId, unitId, conversionQty });
   }
 }
 
@@ -37,6 +59,7 @@ const productService = {
   async getById(id) {
     const product = await productModel.findById(id);
     if (!product) throw new NotFoundError("Produk tidak ditemukan");
+    product.additional_units = await unitModel.findByProductId(id);
     return product;
   },
 
@@ -54,6 +77,7 @@ const productService = {
       description: payload.description,
       categoryId: payload.category_id,
       price: payload.price,
+      priceWholesale: payload.price_wholesale,
       costPrice: payload.cost_price,
       stock: payload.stock,
       minStock: payload.min_stock,
@@ -72,6 +96,7 @@ const productService = {
         notes: "Stok awal",
       });
     }
+    await saveAdditionalUnits(result.insertId, payload.additional_units);
     return productModel.findByIdRaw(result.insertId);
   },
 
@@ -86,11 +111,16 @@ const productService = {
       categoryId:
         payload.category_id !== undefined ? payload.category_id : undefined,
       price: payload.price,
+      priceWholesale:
+        payload.price_wholesale !== undefined
+          ? payload.price_wholesale
+          : undefined,
       costPrice: payload.cost_price,
       minStock: payload.min_stock,
       unit: payload.unit,
       isActive: payload.is_active,
     });
+    await saveAdditionalUnits(id, payload.additional_units);
     return productModel.findByIdRaw(id);
   },
 

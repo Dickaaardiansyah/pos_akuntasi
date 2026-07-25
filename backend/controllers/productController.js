@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const { asyncHandler } = require("./_helpers");
 const { productService } = require("../services/productService");
+const { unitService } = require("../services/unitService");
 
 exports.getAllProducts = asyncHandler(async (req, res) => {
   const products = await productService.listProducts(req.query);
@@ -23,17 +24,31 @@ exports.getProductById = asyncHandler(async (req, res) => {
 
 exports.createProduct = asyncHandler(async (req, res) => {
   const product = await productService.createProduct(req.body);
-  res.status(201).json({ success: true, data: product, message: "Produk berhasil ditambahkan" });
+  res
+    .status(201)
+    .json({
+      success: true,
+      data: product,
+      message: "Produk berhasil ditambahkan",
+    });
 });
 
 exports.updateProduct = asyncHandler(async (req, res) => {
   const product = await productService.updateProduct(req.params.id, req.body);
-  res.json({ success: true, data: product, message: "Produk berhasil diperbarui" });
+  res.json({
+    success: true,
+    data: product,
+    message: "Produk berhasil diperbarui",
+  });
 });
 
 exports.updateStock = asyncHandler(async (req, res) => {
   const product = await productService.updateStock(req.params.id, req.body);
-  res.json({ success: true, data: product, message: "Stok berhasil diperbarui" });
+  res.json({
+    success: true,
+    data: product,
+    message: "Stok berhasil diperbarui",
+  });
 });
 
 exports.deleteProduct = asyncHandler(async (req, res) => {
@@ -54,4 +69,14 @@ exports.getAllCategories = asyncHandler(async (req, res) => {
 exports.createCategory = asyncHandler(async (req, res) => {
   const category = await productService.createCategory(req.body);
   res.status(201).json({ success: true, data: category });
+});
+
+exports.getAllUnits = asyncHandler(async (req, res) => {
+  const units = await unitService.listUnits();
+  res.json({ success: true, data: units });
+});
+
+exports.createUnit = asyncHandler(async (req, res) => {
+  const unit = await unitService.createUnit(req.body);
+  res.status(201).json({ success: true, data: unit });
 });
