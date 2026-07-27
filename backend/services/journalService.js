@@ -34,6 +34,7 @@ const ACC = {
   BANK: "1150",
   PERSEDIAAN: "1200",
   PIUTANG: "1300",
+  UTANG_USAHA: "2100",
   MODAL_PEMILIK: "3100",
   PRIVE: "3200",
   PENJUALAN: "4100",
@@ -480,11 +481,15 @@ const journalService = {
     });
   },
 
-  // 2) Pembelian stok — Dr Persediaan, Cr Kas (diasumsikan tunai langsung).
+  // 2) Pembelian stok — Dr Persediaan, lalu:
+  //    - tunai  → Cr Kas (dibayar langsung, tidak membuat hutang)
+  //    - kredit → Cr Utang Usaha (faktur hutang dibuat di payables,
+  //               lihat purchaseModel.createPurchase)
   async postPurchaseJournal(purchase) {
+    const isCredit = purchase.payment_method === "kredit";
     return journalService.postEntry({
       entryDate: purchase.purchase_date,
-      description: `Pembelian stok ${purchase.purchase_code}`,
+      description: `Pembelian stok ${purchase.purchase_code}${isCredit ? " (kredit)" : ""}`,
       referenceType: "purchase",
       referenceId: purchase.id,
       referenceCode: purchase.purchase_code,
@@ -497,11 +502,44 @@ const journalService = {
           description: `Pembelian ${purchase.purchase_code}`,
         },
         {
-          account_code: ACC.KAS,
+          account_code: isCredit ? ACC.UTANG_USAHA : ACC.KAS,
           credit: purchase.total_cost,
-          description: `Pembelian ${purchase.purchase_code}`,
+          description: isCredit
+            ? `Hutang pembelian ${purchase.purchase_code}`
+            : `Pembelian ${purchase.purchase_code}`,
         },
       ],
+    });
+  },
+
+  // 2b) Pembayaran/cicilan Hutang pembelian — Dr Utang Usaha, Cr Kas/Bank.
+  // Dipanggil dari payableService.recordPayment() setelah pembayaran
+  // tersimpan (best-effort, sama seperti postReceivablePaymentJournal).
+  async postPayablePaymentJournal(payment, payable) {
+    const kasCode = payment.payment_method === "cash" ? ACC.KAS : ACC.BANK;
+    const amount = round2(Number(payment.amount));
+    if (amount <= 0) return null;
+    const lines = [
+      {
+        account_code: ACC.UTANG_USAHA,
+        debit: amount,
+        description: `Pembayaran hutang ${payable.invoice_code}`,
+      },
+      {
+        account_code: kasCode,
+        credit: amount,
+        description: `Pembayaran hutang ${payable.invoice_code}`,
+      },
+    ];
+    return journalService.postEntry({
+      entryDate: payment.payment_date || toLocalDatetime().slice(0, 10),
+      description: `Pembayaran hutang ${payable.invoice_code} — ${payable.supplier_name}`,
+      referenceType: "payable_payment",
+      referenceId: payable.id,
+      referenceCode: payable.invoice_code,
+      source: "auto",
+      createdBy: payment.recorded_by,
+      lines,
     });
   },
 

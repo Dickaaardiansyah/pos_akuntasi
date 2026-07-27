@@ -62,6 +62,7 @@ const productModel = {
     categoryId,
     price,
     priceWholesale,
+    minQtyWholesale,
     costPrice,
     stock,
     minStock,
@@ -69,8 +70,8 @@ const productModel = {
   }) {
     return insert(
       `INSERT INTO products
-        (barcode, name, description, category_id, price, price_wholesale, cost_price, stock, min_stock, unit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (barcode, name, description, category_id, price, price_wholesale, min_qty_wholesale, cost_price, stock, min_stock, unit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         barcode,
         name,
@@ -78,6 +79,7 @@ const productModel = {
         categoryId || null,
         price,
         priceWholesale || null,
+        minQtyWholesale || null,
         costPrice || 0,
         stock || 0,
         minStock || 5,
@@ -89,7 +91,7 @@ const productModel = {
   update(id, existing, patch) {
     return execute(
       `UPDATE products
-       SET barcode=?, name=?, description=?, category_id=?, price=?, price_wholesale=?, cost_price=?, min_stock=?, unit=?, is_active=?
+       SET barcode=?, name=?, description=?, category_id=?, price=?, price_wholesale=?, min_qty_wholesale=?, cost_price=?, min_stock=?, unit=?, is_active=?
        WHERE id=?`,
       [
         patch.barcode ?? existing.barcode,
@@ -102,6 +104,9 @@ const productModel = {
         patch.priceWholesale !== undefined
           ? patch.priceWholesale
           : existing.price_wholesale,
+        patch.minQtyWholesale !== undefined
+          ? patch.minQtyWholesale
+          : existing.min_qty_wholesale,
         patch.costPrice ?? existing.cost_price,
         patch.minStock ?? existing.min_stock,
         patch.unit ?? existing.unit,
@@ -160,8 +165,15 @@ const productModel = {
   },
 
   // ─── Categories ─────────────────────────────────────────────────────────
+  // product_count disertakan supaya UI kelola kategori bisa memberi tahu
+  // pengguna berapa produk yang akan jadi "Tanpa Kategori" sebelum menghapus.
   findAllCategories() {
-    return query("SELECT * FROM categories ORDER BY name");
+    return query(
+      `SELECT c.*,
+              (SELECT COUNT(*) FROM products p
+                WHERE p.category_id = c.id AND p.is_active = 1) AS product_count
+       FROM categories c ORDER BY c.name`,
+    );
   },
 
   createCategory(name, description) {
@@ -173,6 +185,17 @@ const productModel = {
 
   findCategoryById(id) {
     return queryOne("SELECT * FROM categories WHERE id = ?", [id]);
+  },
+
+  countProductsByCategory(id) {
+    return queryOne(
+      "SELECT COUNT(*) AS total FROM products WHERE category_id = ? AND is_active = 1",
+      [id],
+    );
+  },
+
+  deleteCategory(id) {
+    return execute("DELETE FROM categories WHERE id = ?", [id]);
   },
 
   // ─── Digunakan modul akuntansi: nilai persediaan berjalan ──────────────────

@@ -55,6 +55,9 @@ const purchaseModel = {
     occurredAt,
     notaUrl,
     notaOriginalName,
+    paymentMethod, // 'tunai' | 'kredit'
+    dueDate, // wajib diisi jika paymentMethod === 'kredit'
+    payableInvoiceCode, // kode faktur hutang, dibuat di service jika kredit
   }) {
     return transaction(async (conn) => {
       const productCache = {};
@@ -76,15 +79,19 @@ const purchaseModel = {
         totalCost += (item.unit_cost || 0) * item.quantity;
       }
 
+      const isCredit = paymentMethod === "kredit";
+
       const [purchaseResult] = await conn.execute(
         `INSERT INTO purchases
-           (purchase_code, supplier_id, supplier_name, purchase_date, total_items, total_qty, total_cost, notes, nota_url, nota_original_name, recorded_by, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
+           (purchase_code, supplier_id, supplier_name, purchase_date, payment_method, due_date, total_items, total_qty, total_cost, notes, nota_url, nota_original_name, recorded_by, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)`,
         [
           purchaseCode,
           supplierId || null,
           supplierName || "",
           purchaseDate,
+          isCredit ? "kredit" : "tunai",
+          isCredit ? dueDate : null,
           items.length,
           totalQty,
           totalCost,
@@ -156,12 +163,52 @@ const purchaseModel = {
         });
       }
 
+      // Kredit → langsung buat faktur Hutang (payables) berstatus
+      // 'belum_lunas', ditautkan ke purchase_id, dalam transaksi DB yang
+      // sama dengan pembelian & penambahan stok — supaya tidak ada faktur
+      // hutang yang "hilang" kalau salah satu langkah gagal. Mirror dari
+      // pola Open Bill di transactionModel.createSale().
+      let payable = null;
+      if (isCredit) {
+        const [payResult] = await conn.execute(
+          `INSERT INTO payables
+             (invoice_code, supplier_id, supplier_name, purchase_id, amount, paid_amount,
+              invoice_date, due_date, status, notes, recorded_by)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'belum_lunas', ?, ?)`,
+          [
+            payableInvoiceCode,
+            supplierId || null,
+            supplierName || "",
+            purchaseId,
+            totalCost,
+            purchaseDate,
+            dueDate,
+            `Hutang dari pembelian ${purchaseCode}`,
+            recordedBy || "Admin",
+          ],
+        );
+        payable = {
+          id: payResult.insertId,
+          invoice_code: payableInvoiceCode,
+          supplier_id: supplierId || null,
+          supplier_name: supplierName || "",
+          purchase_id: purchaseId,
+          amount: totalCost,
+          paid_amount: 0,
+          invoice_date: purchaseDate,
+          due_date: dueDate,
+          status: "belum_lunas",
+        };
+      }
+
       return {
         id: purchaseId,
         purchase_code: purchaseCode,
         supplier_id: supplierId || null,
         supplier_name: supplierName || "",
         purchase_date: purchaseDate,
+        payment_method: isCredit ? "kredit" : "tunai",
+        due_date: isCredit ? dueDate : null,
         total_items: items.length,
         total_qty: totalQty,
         total_cost: totalCost,
@@ -172,6 +219,7 @@ const purchaseModel = {
         status: "confirmed",
         created_at: occurredAt,
         items: insertedItems,
+        payable,
       };
     });
   },
@@ -197,7 +245,12 @@ const purchaseModel = {
         (r) => r[0]?.total || 0,
       ),
       query(
-        `SELECT p.*, s.name AS supplier_name_ref FROM purchases p LEFT JOIN suppliers s ON p.supplier_id = s.id
+        `SELECT p.*, s.name AS supplier_name_ref,
+                pay.id AS payable_id, pay.status AS payable_status,
+                pay.amount AS payable_amount, pay.paid_amount AS payable_paid_amount
+         FROM purchases p
+         LEFT JOIN suppliers s ON p.supplier_id = s.id
+         LEFT JOIN payables pay ON pay.purchase_id = p.id
          ${where} ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ? OFFSET ?`,
         [...params, limit, offset],
       ),
@@ -206,8 +259,14 @@ const purchaseModel = {
 
   findById(id) {
     return queryOne(
-      `SELECT p.*, s.name AS supplier_name_ref, s.phone AS supplier_phone
-       FROM purchases p LEFT JOIN suppliers s ON p.supplier_id = s.id WHERE p.id = ?`,
+      `SELECT p.*, s.name AS supplier_name_ref, s.phone AS supplier_phone,
+              pay.id AS payable_id, pay.invoice_code AS payable_invoice_code,
+              pay.status AS payable_status, pay.amount AS payable_amount,
+              pay.paid_amount AS payable_paid_amount, pay.due_date AS payable_due_date
+       FROM purchases p
+       LEFT JOIN suppliers s ON p.supplier_id = s.id
+       LEFT JOIN payables pay ON pay.purchase_id = p.id
+       WHERE p.id = ?`,
       [id],
     );
   },

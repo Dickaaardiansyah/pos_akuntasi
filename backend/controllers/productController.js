@@ -24,13 +24,11 @@ exports.getProductById = asyncHandler(async (req, res) => {
 
 exports.createProduct = asyncHandler(async (req, res) => {
   const product = await productService.createProduct(req.body);
-  res
-    .status(201)
-    .json({
-      success: true,
-      data: product,
-      message: "Produk berhasil ditambahkan",
-    });
+  res.status(201).json({
+    success: true,
+    data: product,
+    message: "Produk berhasil ditambahkan",
+  });
 });
 
 exports.updateProduct = asyncHandler(async (req, res) => {
@@ -71,6 +69,17 @@ exports.createCategory = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: category });
 });
 
+exports.deleteCategory = asyncHandler(async (req, res) => {
+  const result = await productService.deleteCategory(req.params.id);
+  res.json({
+    success: true,
+    message:
+      result.affectedProducts > 0
+        ? `Kategori dihapus. ${result.affectedProducts} produk jadi tanpa kategori.`
+        : "Kategori dihapus",
+  });
+});
+
 exports.getAllUnits = asyncHandler(async (req, res) => {
   const units = await unitService.listUnits();
   res.json({ success: true, data: units });
@@ -79,4 +88,9 @@ exports.getAllUnits = asyncHandler(async (req, res) => {
 exports.createUnit = asyncHandler(async (req, res) => {
   const unit = await unitService.createUnit(req.body);
   res.status(201).json({ success: true, data: unit });
+});
+
+exports.deleteUnit = asyncHandler(async (req, res) => {
+  await unitService.deleteUnit(req.params.id);
+  res.json({ success: true, message: "Satuan dihapus" });
 });

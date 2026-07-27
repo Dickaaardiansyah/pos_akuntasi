@@ -25,5 +25,10 @@ router.get(
   authorize("admin"),
   transactionController.getDashboardSummary,
 );
+router.get(
+  "/dashboard/revenue-history",
+  authorize("admin"),
+  transactionController.getDashboardRevenueHistory,
+);
 
 module.exports = router;

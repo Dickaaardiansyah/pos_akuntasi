@@ -14,7 +14,9 @@ export const productModel = {
 
   listCategories: () => httpClient.get("/categories"),
   createCategory: (payload) => httpClient.post("/categories", payload),
+  removeCategory: (id) => httpClient.delete(`/categories/${id}`),
 
   listUnits: () => httpClient.get("/units"),
   createUnit: (payload) => httpClient.post("/units", payload),
+  removeUnit: (id) => httpClient.delete(`/units/${id}`),
 };

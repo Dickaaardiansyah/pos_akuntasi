@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const payableModel = require("../models/payableModel");
 const { ValidationError, NotFoundError } = require("./productService");
+const journalService = require("./journalService");
 
 function computeStatus(amount, paidAmount) {
   if (paidAmount <= 0) return "belum_lunas";
@@ -116,12 +117,14 @@ const payableService = {
     const newPaidAmount = parseFloat(payable.paid_amount) + amt;
     const newStatus = computeStatus(parseFloat(payable.amount), newPaidAmount);
 
+    const paymentDate =
+      payload.payment_date || new Date().toISOString().slice(0, 10);
+
     await payableModel.addPayment(
       id,
       {
         amount: amt,
-        paymentDate:
-          payload.payment_date || new Date().toISOString().slice(0, 10),
+        paymentDate,
         paymentMethod: payload.payment_method,
         notes: payload.notes,
         recordedBy: payload.recorded_by,
@@ -129,6 +132,26 @@ const payableService = {
       newPaidAmount,
       newStatus,
     );
+
+    // Posting jurnal otomatis (Dr Utang Usaha, Cr Kas/Bank) — best-effort,
+    // sama seperti pola postReceivablePaymentJournal: kegagalan di sini
+    // TIDAK membatalkan pembayaran yang sudah tersimpan.
+    try {
+      await journalService.postPayablePaymentJournal(
+        {
+          amount: amt,
+          payment_date: paymentDate,
+          payment_method: payload.payment_method,
+          recorded_by: payload.recorded_by,
+        },
+        payable,
+      );
+    } catch (journalError) {
+      console.error(
+        "Gagal posting jurnal pembayaran hutang:",
+        journalError.message,
+      );
+    }
 
     return payableModel.findById(id);
   },

@@ -60,7 +60,7 @@ export function ConfirmDialog({ title, message, onConfirm, onCancel, danger = fa
 
 export function StatCard({ icon: Icon, tone = "blue", label, value, change, changeTone = "neutral" }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card" data-tone={tone}>
       <div className={`stat-icon stat-icon--${tone}`}>
         <Icon size={20} />
       </div>
@@ -152,6 +152,89 @@ export function Pagination({ page, totalPages, total, limit, onPageChange }) {
         <button className="btn btn-ghost btn-sm" onClick={() => onPageChange(totalPages)} disabled={page === totalPages}>»</button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Varian SearchCreateSelect yang menampilkan pilihan yang sudah terpilih
+ * sebagai "chip" (mis. [ PCS ✕ ]) alih-alih teks polos di dalam input —
+ * dipakai pada daftar Satuan Produk supaya setiap baris terasa konsisten:
+ * belum dipilih → tampil kotak cari, sudah dipilih → tampil chip dengan
+ * tombol ✕ untuk mengganti pilihan (lihat referensi UX satuan/konversi).
+ */
+export function ChipSearchSelect({
+  options,
+  selectedName,
+  onInputChange,
+  onSelect,
+  onClear,
+  onCreate,
+  placeholder = "Cari/Pilih...",
+  disabled = false,
+}) {
+  // BUG SEBELUMNYA: komponen ini selalu mengirim value="" (hardcoded) ke
+  // SearchCreateSelect, jadi kotak inputnya "dikunci" React ke string kosong
+  // di setiap render — user mengetik tapi karakternya langsung hilang lagi
+  // (terasa seperti "tidak bisa diketik"), dan tombol "Simpan sebagai data
+  // baru?" juga tidak pernah muncul karena query yang dibaca selalu kosong.
+  // Pada Satuan Dasar (BaseUnitRow), masalahnya beda tapi akar sama: setiap
+  // ketikan langsung ditulis ke `selectedName` lewat onInputChange, sehingga
+  // komponen langsung "terkunci" balik ke tampilan chip setelah 1 karakter.
+  //
+  // Perbaikan: simpan teks yang sedang diketik (`query`) dan status
+  // "sedang mengedit" (`editing`) di state lokal komponen ini sendiri, lepas
+  // dari `selectedName` yang dikirim parent. Chip hanya ditampilkan kalau ada
+  // selectedName DAN user tidak sedang mengedit — bukan setiap kali
+  // selectedName berubah.
+  const [editing, setEditing] = useState(!selectedName);
+  const [query, setQuery] = useState(selectedName || "");
+
+  useEffect(() => {
+    if (!editing) setQuery(selectedName || "");
+  }, [selectedName, editing]);
+
+  function handleInputChange(text) {
+    setQuery(text);
+    onInputChange(text);
+  }
+
+  function handleSelect(option) {
+    setEditing(false);
+    setQuery(option.name);
+    onSelect(option);
+  }
+
+  function startEditing() {
+    setEditing(true);
+    setQuery("");
+    onInputChange("");
+    onClear();
+  }
+
+  if (selectedName && !editing) {
+    return (
+      <div className="chip-search-select">
+        <span className="chip-search-select__chip">
+          {selectedName}
+          {!disabled && (
+            <button type="button" onClick={startEditing} className="chip-search-select__chip-remove">
+              <X size={12} />
+            </button>
+          )}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <SearchCreateSelect
+      options={options}
+      value={query}
+      onInputChange={handleInputChange}
+      onSelect={handleSelect}
+      onCreate={onCreate}
+      placeholder={placeholder}
+      disabled={disabled}
+    />
   );
 }
 

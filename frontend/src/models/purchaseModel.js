@@ -17,6 +17,8 @@ export const purchaseModel = {
     purchase_date,
     notes,
     notaFile,
+    payment_method,
+    due_date,
   }) => {
     const fd = new FormData();
     fd.append("items", JSON.stringify(items));
@@ -24,6 +26,8 @@ export const purchaseModel = {
     fd.append("supplier_name", supplier_name || "");
     fd.append("purchase_date", purchase_date || "");
     fd.append("notes", notes || "");
+    fd.append("payment_method", payment_method || "tunai");
+    if (payment_method === "kredit") fd.append("due_date", due_date || "");
     if (notaFile) fd.append("nota", notaFile);
     return httpClient.postFormData("/purchases", fd);
   },

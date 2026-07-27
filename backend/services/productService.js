@@ -20,6 +20,32 @@ class NotFoundError extends Error {
   }
 }
 
+// Harga grosir tanpa syarat jumlah beli minimum tidak masuk akal — kalau
+// harga grosir diisi, jumlah beli minimum wajib ikut diisi (>= 2). Dipakai
+// baik untuk satuan dasar produk (products.price_wholesale) maupun untuk
+// tiap satuan tambahan (product_units.price_wholesale, lihat saveAdditionalUnits).
+function resolveWholesaleThreshold(rawPriceWholesale, rawMinQty, label) {
+  const priceWholesale =
+    rawPriceWholesale === "" ||
+    rawPriceWholesale === null ||
+    rawPriceWholesale === undefined
+      ? null
+      : Number(rawPriceWholesale);
+  if (!priceWholesale || priceWholesale <= 0) {
+    return { priceWholesale: null, minQtyWholesale: null };
+  }
+  const minQtyWholesale =
+    rawMinQty === "" || rawMinQty === null || rawMinQty === undefined
+      ? null
+      : Number(rawMinQty);
+  if (!minQtyWholesale || minQtyWholesale < 2) {
+    throw new ValidationError(
+      `Isi jumlah beli minimum grosir untuk ${label} (minimal 2)`,
+    );
+  }
+  return { priceWholesale, minQtyWholesale };
+}
+
 // Menyimpan satuan tambahan + konversi suatu produk (mis. 1 BOX = 12 PCS),
 // relatif terhadap satuan dasar produk (kolom `unit`). Dipanggil dari
 // createProduct/updateProduct — payload `additional_units` bersifat opsional;
@@ -37,7 +63,48 @@ async function saveAdditionalUnits(productId, additionalUnits) {
     if (!unitId || !conversionQty || conversionQty <= 0) continue;
     if (seenUnitIds.has(unitId)) continue; // satu produk tidak boleh punya satuan yang sama dua kali
     seenUnitIds.add(unitId);
-    await unitModel.insertProductUnit({ productId, unitId, conversionQty });
+
+    // Harga jual untuk satuan ini (mis. harga per BOX) — wajib diisi supaya
+    // kasir bisa menjual satuan ini, sama seperti "Def. Hrg Jual Satuan #1/#2"
+    // di form Barang & Jasa referensi. Harga grosir per satuan opsional.
+    const price = Number(row.price);
+    if (!price || price <= 0) continue;
+    let priceWholesale =
+      row.price_wholesale === "" ||
+      row.price_wholesale === null ||
+      row.price_wholesale === undefined
+        ? null
+        : Number(row.price_wholesale);
+
+    // Harga grosir tanpa syarat jumlah beli tidak masuk akal (kapan berlakunya
+    // jadi tidak jelas) — kalau harga grosir diisi, jumlah beli minimum WAJIB
+    // ikut diisi (minimal 2, karena grosir hanya masuk akal untuk pembelian
+    // lebih dari 1). Kalau harga grosirnya 0/kosong, syarat jumlah diabaikan.
+    let minQtyWholesale =
+      row.min_qty_wholesale === "" ||
+      row.min_qty_wholesale === null ||
+      row.min_qty_wholesale === undefined
+        ? null
+        : Number(row.min_qty_wholesale);
+    if (priceWholesale && priceWholesale > 0) {
+      if (!minQtyWholesale || minQtyWholesale < 2) {
+        throw new ValidationError(
+          `Isi jumlah beli minimum grosir untuk satuan "${row.unit_name}" (minimal 2)`,
+        );
+      }
+    } else {
+      priceWholesale = null;
+      minQtyWholesale = null;
+    }
+
+    await unitModel.insertProductUnit({
+      productId,
+      unitId,
+      conversionQty,
+      price,
+      priceWholesale,
+      minQtyWholesale,
+    });
   }
 }
 
@@ -71,13 +138,20 @@ const productService = {
     const duplicate = await productModel.existsByBarcode(barcode);
     if (duplicate) throw new ValidationError("Barcode sudah digunakan");
 
+    const { priceWholesale, minQtyWholesale } = resolveWholesaleThreshold(
+      payload.price_wholesale,
+      payload.min_qty_wholesale,
+      `satuan dasar "${payload.unit || ""}"`,
+    );
+
     const result = await productModel.create({
       barcode,
       name,
       description: payload.description,
       categoryId: payload.category_id,
       price: payload.price,
-      priceWholesale: payload.price_wholesale,
+      priceWholesale,
+      minQtyWholesale,
       costPrice: payload.cost_price,
       stock: payload.stock,
       minStock: payload.min_stock,
@@ -104,6 +178,17 @@ const productService = {
     const existing = await productModel.findByIdRaw(id);
     if (!existing) throw new NotFoundError("Produk tidak ditemukan");
 
+    let priceWholesalePatch, minQtyWholesalePatch;
+    if (payload.price_wholesale !== undefined) {
+      const resolved = resolveWholesaleThreshold(
+        payload.price_wholesale,
+        payload.min_qty_wholesale,
+        `satuan dasar "${payload.unit || existing.unit || ""}"`,
+      );
+      priceWholesalePatch = resolved.priceWholesale;
+      minQtyWholesalePatch = resolved.minQtyWholesale;
+    }
+
     await productModel.update(id, existing, {
       barcode: payload.barcode,
       name: payload.name,
@@ -111,10 +196,8 @@ const productService = {
       categoryId:
         payload.category_id !== undefined ? payload.category_id : undefined,
       price: payload.price,
-      priceWholesale:
-        payload.price_wholesale !== undefined
-          ? payload.price_wholesale
-          : undefined,
+      priceWholesale: priceWholesalePatch,
+      minQtyWholesale: minQtyWholesalePatch,
       costPrice: payload.cost_price,
       minStock: payload.min_stock,
       unit: payload.unit,
@@ -170,6 +253,17 @@ const productService = {
     if (!name) throw new ValidationError("Nama kategori wajib diisi");
     const result = await productModel.createCategory(name, description);
     return productModel.findCategoryById(result.insertId);
+  },
+
+  // Kategori boleh dihapus meski masih dipakai produk — FK category_id
+  // sudah ON DELETE SET NULL, jadi produk yang tadinya pakai kategori ini
+  // otomatis jadi "Tanpa Kategori", tidak ikut terhapus.
+  async deleteCategory(id) {
+    const category = await productModel.findCategoryById(id);
+    if (!category) throw new NotFoundError("Kategori tidak ditemukan");
+    const { total } = await productModel.countProductsByCategory(id);
+    await productModel.deleteCategory(id);
+    return { affectedProducts: total || 0 };
   },
 };
 

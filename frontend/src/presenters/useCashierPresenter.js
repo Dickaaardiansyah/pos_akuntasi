@@ -27,6 +27,22 @@ function defaultDueDate() {
   return d.toISOString().slice(0, 10);
 }
 
+// Menentukan harga & jenis harga (retail/wholesale) yang berlaku secara
+// OTOMATIS berdasarkan jumlah beli dibanding min_qty_wholesale produk — tidak
+// lagi dipilih manual oleh kasir. Begitu qty di keranjang mencapai/melewati
+// batas ini (dan produk itu punya harga grosir), harga grosir langsung
+// dipakai; keputusan akhir tetap divalidasi ulang di backend
+// (lihat resolveItemPrice di transactionModel.js) supaya tidak bisa dimanipulasi dari klien.
+function resolveAutoPricing(product, qty) {
+  const wholesale = parseFloat(product.price_wholesale);
+  const minQty = parseInt(product.min_qty_wholesale, 10);
+  const eligible = wholesale > 0 && minQty > 0 && qty >= minQty;
+  return {
+    priceType: eligible ? "wholesale" : "retail",
+    price: eligible ? wholesale : parseFloat(product.price),
+  };
+}
+
 export function useCashierPresenter() {
   const [cart, setCart] = useState([]);
   const [barcode, setBarcode] = useState("");
@@ -102,8 +118,17 @@ export function useCashierPresenter() {
           toast.error(`Stok ${product.name} tidak cukup`);
           return prev;
         }
+        const newQty = existing.qty + 1;
+        const wasRetail = existing.priceType !== "wholesale";
+        const pricing = resolveAutoPricing(existing, newQty);
+        if (wasRetail && pricing.priceType === "wholesale") {
+          toast.success(
+            `Harga grosir ${existing.name} otomatis berlaku (beli ${newQty})`,
+            { duration: 2000 },
+          );
+        }
         return prev.map((i) =>
-          i.id === product.id ? { ...i, qty: i.qty + 1 } : i,
+          i.id === product.id ? { ...i, qty: newQty, ...pricing } : i,
         );
       }
       return [
@@ -111,9 +136,8 @@ export function useCashierPresenter() {
         {
           ...product,
           qty: 1,
-          priceType: "retail",
-          price: parseFloat(product.price),
           basePrice: parseFloat(product.price),
+          ...resolveAutoPricing(product, 1),
         },
       ];
     });
@@ -150,7 +174,23 @@ export function useCashierPresenter() {
             toast.error("Stok tidak mencukupi");
             return item;
           }
-          return { ...item, qty: newQty };
+          const wasWholesale = item.priceType === "wholesale";
+          const pricing = resolveAutoPricing(item, newQty);
+          if (!wasWholesale && pricing.priceType === "wholesale") {
+            toast.success(
+              `Harga grosir ${item.name} otomatis berlaku (beli ${newQty})`,
+              { duration: 2000 },
+            );
+          } else if (wasWholesale && pricing.priceType === "retail") {
+            toast(
+              `Harga grosir ${item.name} tidak berlaku lagi (beli ${newQty})`,
+              {
+                duration: 2000,
+                icon: "ℹ️",
+              },
+            );
+          }
+          return { ...item, qty: newQty, ...pricing };
         })
         .filter(Boolean),
     );
@@ -158,27 +198,6 @@ export function useCashierPresenter() {
 
   function removeFromCart(productId) {
     setCart((prev) => prev.filter((i) => i.id !== productId));
-  }
-
-  // Kasir memilih manual jenis harga per item di keranjang. Kalau produk
-  // belum punya harga grosir, tetap pakai harga eceran dan beri tahu kasir —
-  // ini juga jadi jaring pengaman kalau backend jatuhkan ke eceran (lihat
-  // resolveItemPrice di transactionModel.js backend).
-  function setItemPriceType(productId, priceType) {
-    setCart((prev) =>
-      prev.map((item) => {
-        if (item.id !== productId) return item;
-        if (priceType === "wholesale") {
-          const wholesale = parseFloat(item.price_wholesale);
-          if (!wholesale || wholesale <= 0) {
-            toast.error(`${item.name} belum memiliki harga grosir`);
-            return item;
-          }
-          return { ...item, priceType: "wholesale", price: wholesale };
-        }
-        return { ...item, priceType: "retail", price: item.basePrice };
-      }),
-    );
   }
 
   function clearCart() {
@@ -331,7 +350,6 @@ export function useCashierPresenter() {
     submitBarcode,
     changeQty,
     removeFromCart,
-    setItemPriceType,
     clearCart,
     openPaymentModal,
     selectPaymentMethod,

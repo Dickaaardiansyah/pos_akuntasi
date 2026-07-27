@@ -11,12 +11,24 @@ export const EMPTY_PRODUCT_FORM = {
   category_name: "",
   price: "",
   price_wholesale: "",
+  min_qty_wholesale: "",
   cost_price: "",
   stock: "",
   min_stock: 5,
   unit: "pcs",
   is_active: 1,
-  additional_units: [],
+  // Selalu mulai dengan satu baris kosong supaya kotak "Cari/Pilih..." satuan
+  // tambahan langsung terlihat tanpa perlu klik tombol tambah dulu.
+  additional_units: [
+    {
+      unit_id: null,
+      unit_name: "",
+      conversion_qty: "",
+      price: "",
+      price_wholesale: "",
+      min_qty_wholesale: "",
+    },
+  ],
 };
 
 // Format: 889 + 10 digit timestamp (desimal detik) + 3 digit random.
@@ -134,6 +146,33 @@ export function useProductsPresenter() {
     return res.data;
   }
 
+  // Dipakai modal "Kelola Kategori & Satuan" — hapus lalu muat ulang daftar
+  // kategori/satuan (dan produk, karena kategori yang dihapus bisa membuat
+  // beberapa produk jadi "Tanpa Kategori").
+  async function deleteCategory(category) {
+    try {
+      const res = await productModel.removeCategory(category.id);
+      toast.success(res.message || "Kategori dihapus");
+      load();
+      return true;
+    } catch (e) {
+      toast.error(e.message);
+      return false;
+    }
+  }
+
+  async function deleteUnit(unit) {
+    try {
+      const res = await productModel.removeUnit(unit.id);
+      toast.success(res.message || "Satuan dihapus");
+      load();
+      return true;
+    } catch (e) {
+      toast.error(e.message);
+      return false;
+    }
+  }
+
   return {
     products,
     categories,
@@ -152,6 +191,8 @@ export function useProductsPresenter() {
     fetchProductForEdit,
     addCategory,
     addUnit,
+    deleteCategory,
+    deleteUnit,
   };
 }
 
@@ -167,11 +208,25 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
           ...EMPTY_PRODUCT_FORM,
           ...editProduct,
           price_wholesale: editProduct.price_wholesale ?? "",
-          additional_units: (editProduct.additional_units || []).map((u) => ({
-            unit_id: u.unit_id,
-            unit_name: u.unit_name,
-            conversion_qty: u.conversion_qty,
-          })),
+          min_qty_wholesale: editProduct.min_qty_wholesale ?? "",
+          additional_units: [
+            ...(editProduct.additional_units || []).map((u) => ({
+              unit_id: u.unit_id,
+              unit_name: u.unit_name,
+              conversion_qty: u.conversion_qty,
+              price: u.price ?? "",
+              price_wholesale: u.price_wholesale ?? "",
+              min_qty_wholesale: u.min_qty_wholesale ?? "",
+            })),
+            {
+              unit_id: null,
+              unit_name: "",
+              conversion_qty: "",
+              price: "",
+              price_wholesale: "",
+              min_qty_wholesale: "",
+            },
+          ],
         }
       : EMPTY_PRODUCT_FORM,
   );
@@ -209,21 +264,92 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.barcode]);
 
+  const [activeErrorTab, setActiveErrorTab] = useState(null);
+
   function setField(name, value) {
     setForm((f) => ({ ...f, [name]: value }));
     if (name === "barcode") setIsGenerated(false);
   }
 
-  // ─── Satuan tambahan (konversi) ────────────────────────────────────────
-  // Baris "1 BOX = 12 PCS" dsb. pada tab Satuan. unit_id/unit_name diisi
-  // lewat SearchCreateSelect (bisa langsung buat satuan baru dari sini).
+  // ─── Satuan (dasar + tambahan/konversi) ────────────────────────────────
+  // Satu daftar konsisten: baris pertama selalu satuan dasar (form.unit,
+  // teks bebas — sesuai kolom products.unit yang sudah ada), baris
+  // berikutnya satuan tambahan "1 BOX = 12 PCS" dsb. yang diisi lewat
+  // SearchCreateSelect (bisa langsung buat satuan baru dari sini). Nama
+  // satuan tidak boleh dobel (baik sesama satuan tambahan maupun dengan
+  // satuan dasar) — sebelumnya duplikat ini didiamkan begitu saja oleh
+  // backend (baris kedua yang sama diam-diam diabaikan saat disimpan),
+  // sehingga data yang diketik user hilang tanpa pemberitahuan.
+  function unitNameTaken(name, { exceptIndex } = {}) {
+    const target = (name || "").trim().toLowerCase();
+    if (!target) return false;
+    if (target === (form.unit || "").trim().toLowerCase()) return true;
+    return form.additional_units.some(
+      (row, i) =>
+        i !== exceptIndex &&
+        (row.unit_name || "").trim().toLowerCase() === target,
+    );
+  }
+
+  function ensureTrailingEmptyRow(rows) {
+    const last = rows[rows.length - 1];
+    if (!last || last.unit_id) {
+      return [
+        ...rows,
+        {
+          unit_id: null,
+          unit_name: "",
+          conversion_qty: "",
+          price: "",
+          price_wholesale: "",
+          min_qty_wholesale: "",
+        },
+      ];
+    }
+    return rows;
+  }
+
+  function selectBaseUnit(option) {
+    if (unitNameTaken(option.name)) {
+      toast.error(
+        `Satuan "${option.name}" sudah dipakai sebagai satuan tambahan`,
+      );
+      return;
+    }
+    setField("unit", option.name);
+  }
+
   function addUnitRow() {
     setForm((f) => ({
       ...f,
       additional_units: [
         ...f.additional_units,
-        { unit_id: null, unit_name: "", conversion_qty: "" },
+        {
+          unit_id: null,
+          unit_name: "",
+          conversion_qty: "",
+          price: "",
+          price_wholesale: "",
+          min_qty_wholesale: "",
+        },
       ],
+    }));
+  }
+
+  function selectAdditionalUnit(index, option) {
+    if (unitNameTaken(option.name, { exceptIndex: index })) {
+      toast.error(`Satuan "${option.name}" sudah dipakai pada baris lain`);
+      return;
+    }
+    setForm((f) => ({
+      ...f,
+      additional_units: ensureTrailingEmptyRow(
+        f.additional_units.map((row, i) =>
+          i === index
+            ? { ...row, unit_id: option.id, unit_name: option.name }
+            : row,
+        ),
+      ),
     }));
   }
 
@@ -234,6 +360,12 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
         i === index ? { ...row, ...patch } : row,
       ),
     }));
+  }
+
+  // Menghapus pilihan satuan pada satu baris (klik ✕ di chip) — baris tetap
+  // ada, kembali ke mode "cari/pilih" supaya bisa diganti.
+  function clearUnitRowSelection(index) {
+    updateUnitRow(index, { unit_id: null, unit_name: "" });
   }
 
   function removeUnitRow(index) {
@@ -259,18 +391,32 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
   }
 
   async function submit() {
-    if (!form.barcode || !form.name || !form.price) {
-      toast.error("Barcode, nama, dan harga wajib diisi");
+    setActiveErrorTab(null);
+    if (!form.barcode || !form.name) {
+      toast.error("Barcode dan nama produk wajib diisi");
+      setActiveErrorTab("umum");
+      return;
+    }
+    if (!form.unit) {
+      toast.error("Satuan dasar wajib diisi");
+      setActiveErrorTab("umum");
       return;
     }
     if (barcodeStatus === "duplicate") {
       toast.error(
         "Barcode sudah digunakan produk lain, silakan ganti atau generate ulang",
       );
+      setActiveErrorTab("umum");
       return;
     }
     if (barcodeStatus === "checking") {
       toast.error("Tunggu sebentar, sedang memeriksa barcode...");
+      setActiveErrorTab("umum");
+      return;
+    }
+    if (!form.price) {
+      toast.error("Harga eceran wajib diisi");
+      setActiveErrorTab("harga");
       return;
     }
 
@@ -285,6 +431,66 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       toast.error(
         `Isi nilai konversi satuan "${invalidRow.unit_name || "-"}" dengan benar`,
       );
+      setActiveErrorTab("harga");
+      return;
+    }
+
+    // Setiap satuan tambahan (BOX, LUSIN, dll.) wajib punya harga jualnya
+    // sendiri — sama seperti "Def. Hrg Jual Satuan #1/#2" di referensi —
+    // supaya kasir bisa menjual satuan itu tanpa harga jatuh ke 0/kosong.
+    const missingPriceRow = form.additional_units.find(
+      (row) => row.unit_id && (!row.price || Number(row.price) <= 0),
+    );
+    if (missingPriceRow) {
+      toast.error(
+        `Isi harga jual satuan "${missingPriceRow.unit_name}" terlebih dahulu`,
+      );
+      setActiveErrorTab("harga");
+      return;
+    }
+
+    // Jaring pengaman terakhir: pastikan tidak ada satuan dobel yang lolos
+    // dari pengecekan real-time di selectBaseUnit/selectAdditionalUnit.
+    const names = [
+      form.unit.trim().toLowerCase(),
+      ...form.additional_units
+        .filter((r) => r.unit_id)
+        .map((r) => (r.unit_name || "").trim().toLowerCase()),
+    ];
+    const dupe = names.find((n, i) => names.indexOf(n) !== i);
+    if (dupe) {
+      toast.error(
+        `Satuan "${dupe}" dipakai lebih dari satu kali, mohon perbaiki`,
+      );
+      setActiveErrorTab("harga");
+      return;
+    }
+
+    // Harga grosir tanpa syarat jumlah beli minimum tidak masuk akal — kalau
+    // harga grosir diisi (baik untuk satuan dasar maupun satuan tambahan),
+    // jumlah beli minimum wajib ikut diisi (minimal 2).
+    if (form.price_wholesale && Number(form.price_wholesale) > 0) {
+      if (!form.min_qty_wholesale || Number(form.min_qty_wholesale) < 2) {
+        toast.error(
+          `Isi jumlah beli minimum grosir untuk satuan dasar "${form.unit}" (minimal 2)`,
+        );
+        setActiveErrorTab("harga");
+        return;
+      }
+    }
+
+    const invalidWholesaleRow = form.additional_units.find(
+      (row) =>
+        row.unit_id &&
+        row.price_wholesale &&
+        Number(row.price_wholesale) > 0 &&
+        (!row.min_qty_wholesale || Number(row.min_qty_wholesale) < 2),
+    );
+    if (invalidWholesaleRow) {
+      toast.error(
+        `Isi jumlah beli minimum grosir untuk satuan "${invalidWholesaleRow.unit_name}" (minimal 2)`,
+      );
+      setActiveErrorTab("harga");
       return;
     }
 
@@ -292,11 +498,18 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       ...form,
       price_wholesale:
         form.price_wholesale === "" ? null : form.price_wholesale,
+      min_qty_wholesale:
+        form.min_qty_wholesale === "" ? null : form.min_qty_wholesale,
       additional_units: form.additional_units
         .filter((row) => row.unit_id && row.conversion_qty)
         .map((row) => ({
           unit_id: row.unit_id,
           conversion_qty: row.conversion_qty,
+          price: row.price,
+          price_wholesale:
+            row.price_wholesale === "" ? null : row.price_wholesale,
+          min_qty_wholesale:
+            row.min_qty_wholesale === "" ? null : row.min_qty_wholesale,
         })),
     };
 
@@ -330,8 +543,13 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
     barcodeStatus,
     generateBarcode,
     submit,
+    activeErrorTab,
+    selectBaseUnit,
     addUnitRow,
+    selectAdditionalUnit,
     updateUnitRow,
+    clearUnitRowSelection,
     removeUnitRow,
+    unitNameTaken,
   };
 }

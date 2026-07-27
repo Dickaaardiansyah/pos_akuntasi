@@ -15,6 +15,22 @@ function generatePurchaseCode() {
   return `PRC${date}${rand}`;
 }
 
+// Kode faktur hutang untuk pembelian kredit — ditautkan ke purchase_code
+// yang sudah unik, supaya tidak ada risiko tabrakan kode faktur (mirror
+// dari generateInvoiceCodeFromTx di transactionService.js).
+function generatePayableInvoiceCode(purchaseCode) {
+  return `HUT-${purchaseCode}`;
+}
+
+// Jatuh tempo default hutang pembelian kredit: +30 hari dari tanggal
+// pembelian (bisa ditimpa lewat field due_date pada payload).
+function defaultDueDate(fromDate = new Date()) {
+  const d = new Date(fromDate);
+  d.setDate(d.getDate() + 30);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 const purchaseService = {
   listSuppliers() {
     return purchaseModel.findAllSuppliers();
@@ -58,22 +74,44 @@ const purchaseService = {
       recorded_by,
       nota_url,
       nota_original_name,
+      payment_method,
+      due_date,
     } = payload;
     if (!items || items.length === 0)
       throw new ValidationError("Tidak ada produk dalam pembelian");
 
+    // Cara bayar pembelian: 'tunai' (default, langsung Kas berkurang, tidak
+    // membuat hutang) atau 'kredit' (Stok tetap bertambah, tapi membuat
+    // faktur Hutang Supplier berstatus Belum Lunas — lihat purchaseModel).
+    const paymentMethod = payment_method === "kredit" ? "kredit" : "tunai";
+    if (paymentMethod === "kredit" && !supplier_name?.trim())
+      throw new ValidationError(
+        "Supplier wajib diisi untuk pembelian kredit (hutang)",
+      );
+
+    const purchaseCode = generatePurchaseCode();
     const occurredAt = toLocalDatetime();
+    const purchaseDate = purchase_date || occurredAt.slice(0, 10);
+    const resolvedDueDate =
+      paymentMethod === "kredit" ? due_date || defaultDueDate() : null;
+
     const purchase = await purchaseModel.createPurchase({
       items,
       supplierId: supplier_id,
       supplierName: supplier_name,
-      purchaseCode: generatePurchaseCode(),
-      purchaseDate: purchase_date || occurredAt.slice(0, 10),
+      purchaseCode,
+      purchaseDate,
       notes,
       recordedBy: recorded_by,
       occurredAt,
       notaUrl: nota_url || null,
       notaOriginalName: nota_original_name || null,
+      paymentMethod,
+      dueDate: resolvedDueDate,
+      payableInvoiceCode:
+        paymentMethod === "kredit"
+          ? generatePayableInvoiceCode(purchaseCode)
+          : null,
     });
 
     // Posting jurnal otomatis (Dr Persediaan, Cr Kas). Best-effort — lihat

@@ -38,10 +38,16 @@ router.post(
   authorize("admin"),
   productController.createCategory,
 );
+router.delete(
+  "/categories/:id",
+  authorize("admin"),
+  productController.deleteCategory,
+);
 
 // Satuan (units) — GET dibuka untuk semua role login (kasir butuh baca satuan
-// produk), POST khusus admin karena hanya dipakai dari form Produk.
+// produk), POST/DELETE khusus admin karena hanya dipakai dari form Produk.
 router.get("/units", productController.getAllUnits);
 router.post("/units", authorize("admin"), productController.createUnit);
+router.delete("/units/:id", authorize("admin"), productController.deleteUnit);
 
 module.exports = router;

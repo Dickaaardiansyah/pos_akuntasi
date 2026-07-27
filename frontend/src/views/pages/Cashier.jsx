@@ -72,7 +72,9 @@ function CashierPOS() {
                 <div className="product-name">{product.name}</div>
                 <div className="product-price">{formatRupiah(product.price)}</div>
                 {Number(product.price_wholesale) > 0 && (
-                  <div className="product-price-wholesale">Grosir: {formatRupiah(product.price_wholesale)}</div>
+                  <div className="product-price-wholesale">
+                    Grosir: {formatRupiah(product.price_wholesale)} (beli ≥ {product.min_qty_wholesale} {product.unit})
+                  </div>
                 )}
                 <div className="product-stock">Stok: {product.stock} {product.unit}</div>
               </div>
@@ -106,18 +108,15 @@ function CashierPOS() {
                   <div className="cart-item-name">{item.name}</div>
                   <div className="cart-item-price">{formatRupiah(item.price)} x {item.qty}</div>
                   {Number(item.price_wholesale) > 0 && (
-                    <div className="cart-item-price-toggle">
-                      <button
-                        type="button"
-                        className={`price-type-btn ${item.priceType !== "wholesale" ? "price-type-btn--active" : ""}`}
-                        onClick={() => p.setItemPriceType(item.id, "retail")}
-                      >Eceran</button>
-                      <button
-                        type="button"
-                        className={`price-type-btn ${item.priceType === "wholesale" ? "price-type-btn--active" : ""}`}
-                        onClick={() => p.setItemPriceType(item.id, "wholesale")}
-                      >Grosir</button>
-                    </div>
+                    item.priceType === "wholesale" ? (
+                      <div className="cart-item-wholesale-badge cart-item-wholesale-badge--active">
+                        Grosir aktif
+                      </div>
+                    ) : (
+                      <div className="cart-item-wholesale-badge">
+                        Grosir otomatis mulai {item.min_qty_wholesale} {item.unit}
+                      </div>
+                    )
                   )}
                 </div>
                 <button className="cart-qty-btn" onClick={() => p.changeQty(item.id, -1)}><Minus size={12} /></button>

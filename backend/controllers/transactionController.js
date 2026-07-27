@@ -33,3 +33,12 @@ exports.getDashboardSummary = asyncHandler(async (req, res) => {
   const summary = await transactionService.dashboardSummary();
   res.json({ success: true, data: summary });
 });
+
+// Riwayat pendapatan/transaksi harian untuk rentang waktu yang bisa dipilih
+// user di grafik dashboard (mis. 7, 14, atau 30 hari terakhir).
+exports.getDashboardRevenueHistory = asyncHandler(async (req, res) => {
+  const days = Number(req.query.days) || 7;
+  const clampedDays = Math.min(Math.max(days, 1), 90);
+  const history = await transactionService.dashboardRevenueHistory(clampedDays);
+  res.json({ success: true, data: history });
+});

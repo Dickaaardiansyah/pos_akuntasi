@@ -8,6 +8,12 @@ function today() {
   return new Date().toISOString().split("T")[0];
 }
 
+function defaultDueDate() {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return d.toISOString().split("T")[0];
+}
+
 export function usePurchasePresenter() {
   const [tab, setTab] = useState("list"); // list | new | suppliers | report
   const [purchases, setPurchases] = useState([]);
@@ -78,6 +84,8 @@ export function usePurchaseFormPresenter(products, onSuccess) {
   const [purchaseDate, setPurchaseDate] = useState(today());
   const [notes, setNotes] = useState("");
   const [notaFile, setNotaFileState] = useState(null);
+  const [paymentMethod, setPaymentMethod] = useState("tunai"); // 'tunai' | 'kredit'
+  const [dueDate, setDueDate] = useState(defaultDueDate());
   const [submitting, setSubmitting] = useState(false);
 
   function addItem(product) {
@@ -128,6 +136,14 @@ export function usePurchaseFormPresenter(products, onSuccess) {
       toast.error("Tambahkan minimal satu produk");
       return false;
     }
+    if (paymentMethod === "kredit" && !supplierName?.trim()) {
+      toast.error("Supplier wajib dipilih untuk pembelian kredit (hutang)");
+      return false;
+    }
+    if (paymentMethod === "kredit" && !dueDate) {
+      toast.error("Tanggal jatuh tempo wajib diisi untuk pembelian kredit");
+      return false;
+    }
     setSubmitting(true);
     try {
       await purchaseModel.createWithNota({
@@ -142,13 +158,21 @@ export function usePurchaseFormPresenter(products, onSuccess) {
         purchase_date: purchaseDate,
         notes,
         notaFile,
+        payment_method: paymentMethod,
+        due_date: paymentMethod === "kredit" ? dueDate : null,
       });
-      toast.success("Pembelian berhasil dicatat, stok diperbarui");
+      toast.success(
+        paymentMethod === "kredit"
+          ? "Pembelian kredit dicatat, stok diperbarui & hutang dibuat"
+          : "Pembelian berhasil dicatat, stok diperbarui",
+      );
       setItems([]);
       setSupplierId("");
       setSupplierName("");
       setNotes("");
       setNotaFileState(null);
+      setPaymentMethod("tunai");
+      setDueDate(defaultDueDate());
       onSuccess();
       return true;
     } catch (e) {
@@ -176,6 +200,10 @@ export function usePurchaseFormPresenter(products, onSuccess) {
     setNotes,
     notaFile,
     setNotaFile,
+    paymentMethod,
+    setPaymentMethod,
+    dueDate,
+    setDueDate,
     submitting,
     submit,
   };

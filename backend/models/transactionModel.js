@@ -6,15 +6,17 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const { query, queryOne, transaction } = require("../config/database");
 
-// Menentukan harga satuan yang benar-benar dipakai untuk suatu item:
-// kasir memilih manual "eceran" atau "grosir" per item saat transaksi
-// (lihat useCashierPresenter.js). Kalau kasir minta grosir tapi produk itu
-// tidak punya harga grosir (NULL/0), otomatis jatuh ke harga eceran — dan
-// price_type yang DICATAT mengikuti harga yang benar-benar dipakai, supaya
-// laporan tetap akurat.
-function resolveItemPrice(product, requestedPriceType) {
+// Menentukan harga satuan yang benar-benar dipakai untuk suatu item: OTOMATIS
+// berdasarkan jumlah beli dibanding min_qty_wholesale produk — bukan lagi
+// pilihan manual kasir. Begitu quantity mencapai/melewati min_qty_wholesale
+// DAN produk itu punya harga grosir, harga grosir otomatis dipakai. Kalau
+// produk tidak punya harga grosir atau jumlah belum cukup, tetap pakai
+// harga eceran. price_type yang DICATAT mengikuti harga yang benar-benar
+// dipakai, supaya laporan tetap akurat.
+function resolveItemPrice(product, quantity) {
   const wholesale = parseFloat(product.price_wholesale);
-  if (requestedPriceType === "wholesale" && wholesale > 0) {
+  const minQty = parseInt(product.min_qty_wholesale, 10);
+  if (wholesale > 0 && minQty > 0 && Number(quantity) >= minQty) {
     return { unitPrice: wholesale, priceType: "wholesale" };
   }
   return { unitPrice: parseFloat(product.price), priceType: "retail" };
@@ -61,7 +63,7 @@ const transactionModel = {
       for (const item of items) {
         const { unitPrice } = resolveItemPrice(
           productCache[item.product_id],
-          item.price_type,
+          item.quantity,
         );
         totalAmount += unitPrice * item.quantity;
       }
@@ -111,7 +113,7 @@ const transactionModel = {
         const product = productCache[item.product_id];
         const { unitPrice, priceType } = resolveItemPrice(
           product,
-          item.price_type,
+          item.quantity,
         );
         const subtotal = unitPrice * item.quantity;
         const newStock = product.stock - item.quantity;
@@ -392,10 +394,27 @@ const transactionModel = {
     return queryOne(`SELECT COALESCE(COUNT(*),0) AS tx_count, COALESCE(SUM(final_amount),0) AS revenue
                       FROM transactions WHERE YEAR(created_at) = YEAR(NOW()) AND MONTH(created_at) = MONTH(NOW()) AND status = 'completed'`);
   },
+  // Minggu berjalan (Senin–Minggu, mengikuti standar ISO/lokal Indonesia).
+  dashboardThisWeek() {
+    return queryOne(`SELECT COALESCE(COUNT(*),0) AS tx_count, COALESCE(SUM(final_amount),0) AS revenue
+                      FROM transactions
+                      WHERE YEARWEEK(created_at, 1) = YEARWEEK(CURDATE(), 1) AND status = 'completed'`);
+  },
   dashboardLast7Days() {
     return query(`SELECT DATE(created_at) AS date, COALESCE(COUNT(*),0) AS tx_count, COALESCE(SUM(final_amount),0) AS revenue
                    FROM transactions WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND status = 'completed'
                    GROUP BY DATE(created_at) ORDER BY date ASC`);
+  },
+  // Riwayat pendapatan/transaksi harian untuk rentang N hari terakhir — dipakai
+  // oleh selector rentang waktu pada grafik dashboard (mis. 7/14/30 hari).
+  dashboardRevenueHistory(days) {
+    const safeDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : 7;
+    return query(
+      `SELECT DATE(created_at) AS date, COALESCE(COUNT(*),0) AS tx_count, COALESCE(SUM(final_amount),0) AS revenue
+       FROM transactions WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY) AND status = 'completed'
+       GROUP BY DATE(created_at) ORDER BY date ASC`,
+      [safeDays],
+    );
   },
 };
 

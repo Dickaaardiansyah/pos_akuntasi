@@ -10,6 +10,7 @@
 // itu sudah ada.
 // ─────────────────────────────────────────────────────────────────────────────
 const unitModel = require("../models/unitModel");
+const { queryOne } = require("../config/database");
 const { ValidationError } = require("./productService");
 
 const unitService = {
@@ -28,6 +29,34 @@ const unitService = {
 
     const result = await unitModel.create(trimmed);
     return unitModel.findById(result.insertId);
+  },
+
+  // Satuan tidak boleh dihapus kalau masih dipakai — baik sebagai satuan
+  // tambahan (product_units, dijaga FK ON DELETE RESTRICT) maupun sebagai
+  // satuan dasar produk (products.unit, kolom teks bebas sehingga tidak
+  // dijaga FK — dicek manual di sini).
+  async deleteUnit(id) {
+    const unit = await unitModel.findById(id);
+    if (!unit) throw new ValidationError("Satuan tidak ditemukan");
+
+    const [additionalUsage, baseUsage] = await Promise.all([
+      queryOne(
+        "SELECT COUNT(*) AS total FROM product_units WHERE unit_id = ?",
+        [id],
+      ),
+      queryOne(
+        "SELECT COUNT(*) AS total FROM products WHERE unit = ? AND is_active = 1",
+        [unit.name],
+      ),
+    ]);
+
+    if (Number(additionalUsage.total) > 0 || Number(baseUsage.total) > 0) {
+      throw new ValidationError(
+        `Satuan "${unit.name}" masih dipakai oleh ${Number(additionalUsage.total) + Number(baseUsage.total)} produk, tidak bisa dihapus`,
+      );
+    }
+
+    await unitModel.delete(id);
   },
 };
 

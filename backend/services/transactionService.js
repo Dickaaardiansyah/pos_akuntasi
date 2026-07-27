@@ -210,16 +210,55 @@ const transactionService = {
     return { startDate, endDate, summary, items };
   },
 
+  async dashboardRevenueHistory(days) {
+    const rows = await transactionModel.dashboardRevenueHistory(days);
+    return (rows || []).map((row) => ({
+      date: row.date,
+      tx_count: Number(row.tx_count || 0),
+      revenue: Number(row.revenue || 0),
+    }));
+  },
+
   async dashboardSummary() {
-    const [today, yesterday, thisMonth, last7Days, lowStock, totalProducts] =
-      await Promise.all([
-        transactionModel.dashboardToday(),
-        transactionModel.dashboardYesterday(),
-        transactionModel.dashboardThisMonth(),
-        transactionModel.dashboardLast7Days(),
-        require("../models/productModel").findAll({ lowStockOnly: true }),
-        require("../models/productModel").findAll({}),
-      ]);
+    const productModel = require("../models/productModel");
+    const accountingModel = require("../models/accountingModel");
+    const receivableModel = require("../models/receivableModel");
+    const cashRegisterService = require("./cashRegisterService");
+
+    const firstDayOfThisMonth = new Date();
+    firstDayOfThisMonth.setDate(1);
+    const startOfMonth = firstDayOfThisMonth.toISOString().split("T")[0];
+    const endOfToday = new Date().toISOString().split("T")[0];
+
+    const [
+      today,
+      yesterday,
+      thisWeek,
+      thisMonth,
+      last7Days,
+      lowStock,
+      totalProducts,
+      inventory,
+      receivablesSummary,
+      activeCashShift,
+      expensesThisMonth,
+      topProducts,
+      expensesByCategory,
+    ] = await Promise.all([
+      transactionModel.dashboardToday(),
+      transactionModel.dashboardYesterday(),
+      transactionModel.dashboardThisWeek(),
+      transactionModel.dashboardThisMonth(),
+      transactionModel.dashboardLast7Days(),
+      productModel.findAll({ lowStockOnly: true }),
+      productModel.findAll({}),
+      productModel.sumInventoryValue(),
+      receivableModel.summary(),
+      cashRegisterService.getActiveShift(),
+      accountingModel.totalExpensesInPeriod(startOfMonth, endOfToday),
+      transactionModel.topProducts(startOfMonth, endOfToday, 5),
+      accountingModel.expensesGroupedByCategory(startOfMonth, endOfToday),
+    ]);
 
     const toSafe = (row) => ({
       tx_count: Number(row?.tx_count || 0),
@@ -229,10 +268,37 @@ const transactionService = {
     return {
       today: toSafe(today),
       yesterday: toSafe(yesterday),
+      thisWeek: toSafe(thisWeek),
       thisMonth: toSafe(thisMonth),
       last7Days: last7Days || [],
       lowStockCount: lowStock.length,
       totalProducts: totalProducts.length,
+      // Nilai persediaan berjalan (dihitung dari stok x harga saat ini).
+      inventoryValueAtCost: Number(inventory?.inventory_value_at_cost || 0),
+      inventoryValueAtRetail: Number(inventory?.inventory_value_at_retail || 0),
+      // Piutang pelanggan (Open Bill) yang belum tertagih.
+      receivablesOutstanding: Number(receivablesSummary?.total_piutang || 0),
+      receivablesOverdue: Number(receivablesSummary?.total_jatuh_tempo || 0),
+      // Saldo kas berjalan dari sesi kas yang sedang terbuka (0 jika kas belum dibuka).
+      cashBalance: activeCashShift
+        ? Number(activeCashShift.expected_balance || 0)
+        : 0,
+      cashShiftOpen: !!activeCashShift,
+      // Total pengeluaran (beban operasional) bulan berjalan.
+      expensesThisMonth: Number(expensesThisMonth?.total_expenses || 0),
+      // Beban perusahaan bulan berjalan, dikelompokkan per kategori.
+      expensesByCategory: (expensesByCategory || []).map((row) => ({
+        category: row.category,
+        total: Number(row.total || 0),
+        entry_count: Number(row.entry_count || 0),
+      })),
+      // Produk terlaris bulan berjalan (berdasarkan omzet).
+      topProducts: (topProducts || []).map((row) => ({
+        name: row.name,
+        category: row.category,
+        qty: Number(row.total_qty || 0),
+        revenue: Number(row.total_revenue || 0),
+      })),
     };
   },
 };

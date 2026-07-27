@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Plus, Trash2, Eye, X, Truck, Paperclip, FileText } from "lucide-react";
 import { usePurchasePresenter, usePurchaseFormPresenter } from "../../presenters/usePurchasePresenter";
 import { purchaseModel } from "../../models/purchaseModel";
-import { PageLoader, EmptyState, SearchInput, Pagination } from "../components/UI";
+import { PageLoader, EmptyState, SearchInput, Pagination, Badge } from "../components/UI";
 import { formatRupiah, formatDate } from "../../utils/format";
 import toast from "react-hot-toast";
 
@@ -15,6 +15,9 @@ const TABS = [
 
 const MAX_NOTA_SIZE = 5 * 1024 * 1024;
 const ALLOWED_NOTA_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+const PAYABLE_STATUS_BADGE = { belum_lunas: "red", sebagian: "orange", lunas: "green" };
+const PAYABLE_STATUS_LABEL = { belum_lunas: "Belum Lunas", sebagian: "Sebagian", lunas: "Lunas" };
 
 export default function Purchase() {
   const pu = usePurchasePresenter();
@@ -53,6 +56,27 @@ export default function Purchase() {
               <div className="statement-row"><span>Kode</span><span className="font-mono">{pu.selected.purchase_code}</span></div>
               <div className="statement-row"><span>Tanggal</span><span>{formatDate(pu.selected.purchase_date)}</span></div>
               <div className="statement-row"><span>Supplier</span><span>{pu.selected.supplier_name || pu.selected.supplier_name_ref || "-"}</span></div>
+              <div className="statement-row">
+                <span>Cara Bayar</span>
+                <span>
+                  <Badge variant={pu.selected.payment_method === "kredit" ? "orange" : "green"}>
+                    {pu.selected.payment_method === "kredit" ? "Kredit" : "Tunai"}
+                  </Badge>
+                </span>
+              </div>
+              {pu.selected.payment_method === "kredit" && (
+                <>
+                  <div className="statement-row"><span>Jatuh Tempo</span><span>{formatDate(pu.selected.due_date)}</span></div>
+                  <div className="statement-row">
+                    <span>Status Hutang</span>
+                    <span>
+                      {pu.selected.payable_status ? (
+                        <Badge variant={PAYABLE_STATUS_BADGE[pu.selected.payable_status]}>{PAYABLE_STATUS_LABEL[pu.selected.payable_status]}</Badge>
+                      ) : "-"}
+                    </span>
+                  </div>
+                </>
+              )}
               {pu.selected.nota_url && (
                 <div className="statement-row">
                   <span>Nota Supplier</span>
@@ -87,7 +111,7 @@ function PurchaseList({ pu }) {
     <>
       <div className="table-container">
         <table>
-          <thead><tr><th>Kode</th><th>Tanggal</th><th>Supplier</th><th>Total Item</th><th>Total Biaya</th><th>Nota</th><th></th></tr></thead>
+          <thead><tr><th>Kode</th><th>Tanggal</th><th>Supplier</th><th>Total Item</th><th>Total Biaya</th><th>Cara Bayar</th><th>Nota</th><th></th></tr></thead>
           <tbody>
             {pu.purchases.map((p) => (
               <tr key={p.id}>
@@ -96,6 +120,15 @@ function PurchaseList({ pu }) {
                 <td>{p.supplier_name || p.supplier_name_ref || "-"}</td>
                 <td>{p.total_qty}</td>
                 <td className="font-mono font-bold">{formatRupiah(p.total_cost)}</td>
+                <td>
+                  {p.payment_method === "kredit" ? (
+                    <Badge variant={PAYABLE_STATUS_BADGE[p.payable_status] || "orange"}>
+                      Kredit{p.payable_status ? ` • ${PAYABLE_STATUS_LABEL[p.payable_status]}` : ""}
+                    </Badge>
+                  ) : (
+                    <Badge variant="green">Tunai</Badge>
+                  )}
+                </td>
                 <td>{p.nota_url ? <a href={p.nota_url} target="_blank" rel="noreferrer" title="Lihat nota"><FileText size={14} /></a> : <span className="text-muted text-xs">-</span>}</td>
                 <td><button className="btn btn-ghost btn-icon btn-sm" onClick={() => pu.viewDetail(p.id)}><Eye size={14} /></button></td>
               </tr>
@@ -165,6 +198,38 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
           <label className="form-label">Tanggal Pembelian</label>
           <input type="date" className="form-input" value={f.purchaseDate} onChange={(e) => f.setPurchaseDate(e.target.value)} />
         </div>
+
+        <div className="form-group">
+          <label className="form-label">Cara Bayar</label>
+          <div className="btn-group" style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${f.paymentMethod === "tunai" ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => f.setPaymentMethod("tunai")}
+            >
+              Tunai
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${f.paymentMethod === "kredit" ? "btn-primary" : "btn-ghost"}`}
+              onClick={() => f.setPaymentMethod("kredit")}
+            >
+              Kredit (Hutang)
+            </button>
+          </div>
+          {f.paymentMethod === "kredit" && (
+            <div className="text-xs text-muted mt-1">
+              Stok tetap bertambah, kas tidak berkurang. Faktur hutang otomatis dibuat berstatus Belum Lunas.
+            </div>
+          )}
+        </div>
+
+        {f.paymentMethod === "kredit" && (
+          <div className="form-group">
+            <label className="form-label">Jatuh Tempo Hutang</label>
+            <input type="date" className="form-input" value={f.dueDate} onChange={(e) => f.setDueDate(e.target.value)} />
+          </div>
+        )}
 
         <div className="divider" />
 

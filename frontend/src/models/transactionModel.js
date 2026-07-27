@@ -9,4 +9,6 @@ export const transactionModel = {
   getProductProfitReport: (params) =>
     httpClient.get("/reports/product-profit", params),
   getDashboardSummary: () => httpClient.get("/dashboard/summary"),
+  getDashboardRevenueHistory: (days) =>
+    httpClient.get("/dashboard/revenue-history", { days }),
 };

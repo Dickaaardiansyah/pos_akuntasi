@@ -66,10 +66,10 @@
   margin-bottom: 2px;
 }
 
-.nav-item:hover { background: var(--bg-card); color: var(--text-primary); }
+.nav-item:hover { background: var(--bg-card-hover); color: var(--text-primary); transform: translateX(2px); box-shadow: 0 1px 6px rgba(15,23,42,0.05); }
 .nav-item.active { background: rgba(59,130,246,0.15); color: var(--accent-blue); }
 .nav-item.active .nav-icon { color: var(--accent-blue); }
-.nav-icon { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-icon { width: 18px; height: 18px; flex-shrink: 0; transition: var(--transition); }
 
 .main-content {
   flex: 1;
