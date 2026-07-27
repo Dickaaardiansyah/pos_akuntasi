@@ -30,6 +30,12 @@ export const REPORT_TYPES = [
     description: "Analisis performa penjualan produk & pendapatan",
   },
   {
+    id: "penjualanPelanggan",
+    title: "Laporan Penjualan per Pelanggan",
+    description:
+      "Rekap pendapatan, HPP, & laba per pelanggan dalam suatu periode",
+  },
+  {
     id: "labaProduk",
     title: "Laporan Laba per Produk",
     description:
@@ -84,6 +90,13 @@ export const SALES_SORT_OPTIONS = [
   { value: "name", label: "Nama Produk (A-Z)" },
 ];
 
+export const CUSTOMER_SORT_OPTIONS = [
+  { value: "revenue", label: "Pendapatan Terbesar" },
+  { value: "profit", label: "Laba Terbesar" },
+  { value: "transactions", label: "Transaksi Terbanyak" },
+  { value: "name", label: "Nama Pelanggan (A-Z)" },
+];
+
 export const PURCHASE_SORT_OPTIONS = [
   { value: "cost", label: "Biaya Terbesar" },
   { value: "qty", label: "Qty Terbanyak" },
@@ -105,6 +118,7 @@ export function useReportsPresenter() {
   const [thresholdDays, setThresholdDays] = useState(30); // barangExpired
   const [salesSort, setSalesSort] = useState("revenue"); // penjualan: revenue | qty | name
   const [purchaseSort, setPurchaseSort] = useState("cost"); // barangMasuk: cost | qty | name
+  const [customerSort, setCustomerSort] = useState("revenue"); // penjualanPelanggan
 
   // ── labaProduk: filter cepat rentang tanggal (default "Hari Ini") ────────
   const [quickRange, setQuickRange] = useState("today");
@@ -135,6 +149,7 @@ export function useReportsPresenter() {
   const [purchaseReport, setPurchaseReport] = useState(null);
   const [expiredReport, setExpiredReport] = useState(null);
   const [profitReport, setProfitReport] = useState(null);
+  const [customerReport, setCustomerReport] = useState(null);
   const [storeSettings, setStoreSettings] = useState({});
   const [loading, setLoading] = useState(false);
   const [metaLoaded, setMetaLoaded] = useState(false);
@@ -167,6 +182,12 @@ export function useReportsPresenter() {
           end_date: endDate,
         });
         setSalesReport(res.data);
+      } else if (reportType === "penjualanPelanggan") {
+        const res = await transactionModel.getSalesByCustomerReport({
+          start_date: startDate,
+          end_date: endDate,
+        });
+        setCustomerReport(res.data);
       } else if (reportType === "barangMasuk") {
         const res = await purchaseModel.getReport({
           period,
@@ -254,6 +275,18 @@ export function useReportsPresenter() {
     return arr;
   }, [profitReport, profitSort]);
 
+  const sortedCustomers = useMemo(() => {
+    const arr = [...(customerReport?.items || [])];
+    if (customerSort === "profit")
+      arr.sort((a, b) => b.total_profit - a.total_profit);
+    else if (customerSort === "transactions")
+      arr.sort((a, b) => b.transaction_count - a.transaction_count);
+    else if (customerSort === "name")
+      arr.sort((a, b) => a.customer_name.localeCompare(b.customer_name, "id"));
+    else arr.sort((a, b) => b.total_revenue - a.total_revenue);
+    return arr;
+  }, [customerReport, customerSort]);
+
   return {
     reportTypes: REPORT_TYPES,
     reportType,
@@ -274,6 +307,8 @@ export function useReportsPresenter() {
     setSalesSort,
     purchaseSort,
     setPurchaseSort,
+    customerSort,
+    setCustomerSort,
 
     quickRange,
     selectQuickRange,
@@ -288,11 +323,13 @@ export function useReportsPresenter() {
     purchaseReport,
     expiredReport,
     profitReport,
+    customerReport,
     salesChartData,
     purchaseChartData,
     sortedSalesTopProducts,
     sortedPurchaseTopProducts,
     sortedProfitProducts,
+    sortedCustomers,
     storeSettings,
     loading: loading || !metaLoaded,
     reload: load,

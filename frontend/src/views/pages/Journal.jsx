@@ -15,6 +15,7 @@ const TABS = [
   { id: "jurnal", label: "Jurnal Umum" },
   { id: "buku-besar", label: "Buku Besar" },
   { id: "neraca", label: "Neraca Saldo" },
+  { id: "arus-kas", label: "Arus Kas" },
   { id: "coa", label: "Chart of Accounts" },
 ];
 
@@ -26,6 +27,8 @@ const REFERENCE_LABELS = {
   cash_shift_close: "Tutup Kas",
   stock_opname: "Stock Opname",
   capital: "Modal Usaha",
+  receivable_payment: "Pembayaran Piutang",
+  payable_payment: "Pembayaran Hutang",
   manual: "Manual",
 };
 
@@ -37,6 +40,8 @@ const REFERENCE_BADGE = {
   cash_shift_close: "red",
   stock_opname: "orange",
   capital: "purple",
+  receivable_payment: "green",
+  payable_payment: "orange",
   manual: "blue",
 };
 
@@ -48,7 +53,7 @@ export default function Journal() {
       <div className="page-header">
         <div>
           <div className="page-title">Jurnal Akuntansi</div>
-          <div className="page-subtitle">Pembukuan otomatis (debit/kredit) dari seluruh transaksi &mdash; jurnal umum, buku besar &amp; neraca saldo</div>
+          <div className="page-subtitle">Pembukuan otomatis (debit/kredit) dari seluruh transaksi &mdash; jurnal umum, buku besar, neraca saldo &amp; arus kas</div>
         </div>
       </div>
 
@@ -63,6 +68,7 @@ export default function Journal() {
         {j.tab === "jurnal" && <JurnalUmum j={j} />}
         {j.tab === "buku-besar" && <BukuBesar j={j} />}
         {j.tab === "neraca" && <NeracaSaldo j={j} />}
+        {j.tab === "arus-kas" && <ArusKas j={j} />}
         {j.tab === "coa" && <ChartOfAccounts j={j} />}
       </div>
 
@@ -491,6 +497,101 @@ function NeracaSaldo({ j }) {
               </table>
             </div>
           </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── Arus Kas ────────────────────────────────────────────────────────────
+const CASH_FLOW_SECTIONS = [
+  { id: "operasi", title: "Aktivitas Operasi" },
+  { id: "investasi", title: "Aktivitas Investasi" },
+  { id: "pendanaan", title: "Aktivitas Pendanaan" },
+];
+
+function ArusKas({ j }) {
+  const cf = j.cashFlow;
+  return (
+    <div>
+      <div className="card mb-4">
+        <div className="flex gap-3 items-end" style={{ flexWrap: "wrap" }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Dari Tanggal</label>
+            <input type="date" className="form-input" value={j.cashFlowStartDate} onChange={(e) => j.setCashFlowStartDate(e.target.value)} />
+          </div>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Sampai Tanggal</label>
+            <input type="date" className="form-input" value={j.cashFlowEndDate} onChange={(e) => j.setCashFlowEndDate(e.target.value)} />
+          </div>
+        </div>
+      </div>
+
+      {j.cashFlowLoading ? <PageLoader /> : !cf ? (
+        <EmptyState title="Belum ada data" description="Data arus kas tidak tersedia" />
+      ) : (
+        <>
+          <div className="mutation-summary mb-4">
+            <div className="mutation-summary__card">
+              <div className="mutation-summary__label">Saldo Kas Awal</div>
+              <div className="mutation-summary__value">{formatRupiah(cf.openingBalance)}</div>
+            </div>
+            <div className="mutation-summary__card">
+              <div className="mutation-summary__label">Arus Kas Bersih</div>
+              <div className={`mutation-summary__value ${cf.netCashFlow >= 0 ? "text-positive" : "text-negative"}`}>
+                {formatRupiah(cf.netCashFlow)}
+              </div>
+            </div>
+            <div className="mutation-summary__card">
+              <div className="mutation-summary__label">Saldo Kas Akhir</div>
+              <div className="mutation-summary__value">{formatRupiah(cf.closingBalance)}</div>
+              <div className="mutation-summary__sub">Kas (1100) + Kas di Bank (1150)</div>
+            </div>
+          </div>
+
+          {CASH_FLOW_SECTIONS.map((section) => {
+            const data = cf.activities?.[section.id];
+            if (!data) return null;
+            return (
+              <div className="card mb-4" key={section.id}>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="chart-card__title" style={{ marginBottom: 0 }}>{section.title}</div>
+                  <div className={`font-mono font-bold ${data.net >= 0 ? "text-success" : "text-danger"}`}>
+                    {formatRupiah(data.net)}
+                  </div>
+                </div>
+                {data.items.length === 0 ? (
+                  <div className="text-sm text-muted">Tidak ada mutasi kas pada periode ini</div>
+                ) : (
+                  <div className="table-container">
+                    <table>
+                      <thead>
+                        <tr><th>Jenis Transaksi</th><th>Kas Masuk</th><th>Kas Keluar</th><th>Bersih</th></tr>
+                      </thead>
+                      <tbody>
+                        {data.items.map((it) => (
+                          <tr key={it.reference_type}>
+                            <td>{it.label}</td>
+                            <td className="font-mono text-success">{it.inflow > 0 ? formatRupiah(it.inflow) : "-"}</td>
+                            <td className="font-mono text-danger">{it.outflow > 0 ? formatRupiah(it.outflow) : "-"}</td>
+                            <td className={`font-mono ${it.net >= 0 ? "text-success" : "text-danger"}`}>{formatRupiah(it.net)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td className="font-bold">Subtotal</td>
+                          <td className="font-mono font-bold text-success">{formatRupiah(data.inflow)}</td>
+                          <td className="font-mono font-bold text-danger">{formatRupiah(data.outflow)}</td>
+                          <td className={`font-mono font-bold ${data.net >= 0 ? "text-success" : "text-danger"}`}>{formatRupiah(data.net)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </>
       )}
     </div>

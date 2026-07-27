@@ -10,6 +10,10 @@ const {
   transaction,
 } = require("../config/database");
 
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
 const purchaseModel = {
   // ─── Suppliers ──────────────────────────────────────────────────────────
   findAllSuppliers() {
@@ -112,6 +116,29 @@ const purchaseModel = {
         const previousStock = product.stock;
         const newStock = previousStock + item.quantity;
 
+        // ─── Metode HPP: Rata-rata Bergerak (Moving/Weighted Average) ───────
+        // Setiap kali barang masuk, harga modal (cost_price) produk dihitung
+        // ulang sebagai rata-rata tertimbang antara nilai stok lama & nilai
+        // pembelian baru:
+        //   HPP baru = (stok lama × HPP lama + qty beli × harga beli) / stok baru
+        // Ini membuat harga modal produk selalu mencerminkan biaya rata-rata
+        // seluruh stok yang ada — bukan harga beli terakhir (last cost) atau
+        // FIFO — sesuai metode HPP yang dipakai toko ini (Average).
+        // Kalau stok lama 0/negatif (produk baru atau sempat minus), HPP baru
+        // = harga beli kali ini saja (tidak ada stok lama untuk dirata-rata).
+        const previousCost = parseFloat(product.cost_price) || 0;
+        const incomingCost = parseFloat(item.unit_cost) || 0;
+        const newAvgCost =
+          newStock > 0
+            ? previousStock > 0
+              ? round2(
+                  (previousStock * previousCost +
+                    item.quantity * incomingCost) /
+                    newStock,
+                )
+              : round2(incomingCost)
+            : previousCost;
+
         await conn.execute(
           `INSERT INTO purchase_items
              (purchase_id, product_id, product_name, product_barcode, quantity, expiry_date, unit_cost, subtotal_cost, previous_stock, new_stock, created_at)
@@ -131,10 +158,15 @@ const purchaseModel = {
           ],
         );
 
-        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
-          newStock,
-          product.id,
-        ]);
+        await conn.execute(
+          "UPDATE products SET stock = ?, cost_price = ? WHERE id = ?",
+          [newStock, newAvgCost, product.id],
+        );
+        // Ikut perbarui cache lokal supaya kalau produk yang sama muncul lagi
+        // di baris item pembelian lain (purchase_id sama), perhitungan rata-
+        // rata berikutnya memakai HPP & stok yang sudah ter-update.
+        product.stock = newStock;
+        product.cost_price = newAvgCost;
 
         await conn.execute(
           `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
@@ -159,6 +191,8 @@ const purchaseModel = {
           subtotal_cost: subtotal,
           previous_stock: previousStock,
           new_stock: newStock,
+          previous_avg_cost: previousCost,
+          new_avg_cost: newAvgCost,
           unit: product.unit || "pcs",
         });
       }

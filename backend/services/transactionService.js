@@ -163,6 +163,71 @@ const transactionService = {
   },
 
   /**
+   * Laporan Penjualan berdasarkan Pelanggan — pendapatan, jumlah transaksi,
+   * qty, HPP (metode rata-rata/average, mengikuti cost_price produk saat
+   * transaksi terjadi), dan laba kotor per pelanggan. Berguna untuk melihat
+   * pelanggan mana yang paling banyak berbelanja (mis. pelanggan Open Bill
+   * langganan) dalam suatu periode.
+   */
+  async salesByCustomerReport({ start_date, end_date }) {
+    const { startDate, endDate } = defaultDateRange(start_date, end_date);
+    const [headerRows, cogsRows] = await Promise.all([
+      transactionModel.salesByCustomer(startDate, endDate),
+      transactionModel.cogsByCustomer(startDate, endDate),
+    ]);
+
+    const cogsMap = new Map(cogsRows.map((r) => [Number(r.customer_id), r]));
+
+    const items = headerRows.map((r) => {
+      const cogsRow = cogsMap.get(Number(r.customer_id)) || {};
+      const revenue = Number(r.total_revenue || 0);
+      const cogs = Number(cogsRow.total_cogs || 0);
+      const profit = revenue - cogs;
+      return {
+        customer_id: r.customer_id ? Number(r.customer_id) : null,
+        customer_name: r.customer_name,
+        transaction_count: Number(r.transaction_count || 0),
+        total_qty: Number(cogsRow.total_qty || 0),
+        total_revenue: revenue,
+        total_discount: Number(r.total_discount || 0),
+        avg_transaction: Number(r.avg_transaction || 0),
+        total_cogs: cogs,
+        total_profit: profit,
+        margin_percent:
+          revenue > 0 ? Math.round((profit / revenue) * 10000) / 100 : 0,
+        last_transaction_at: r.last_transaction_at,
+      };
+    });
+
+    const summary = items.reduce(
+      (acc, p) => {
+        acc.total_customers += 1;
+        acc.total_transactions += p.transaction_count;
+        acc.total_qty += p.total_qty;
+        acc.total_revenue += p.total_revenue;
+        acc.total_cogs += p.total_cogs;
+        acc.total_profit += p.total_profit;
+        return acc;
+      },
+      {
+        total_customers: 0,
+        total_transactions: 0,
+        total_qty: 0,
+        total_revenue: 0,
+        total_cogs: 0,
+        total_profit: 0,
+      },
+    );
+    summary.margin_percent =
+      summary.total_revenue > 0
+        ? Math.round((summary.total_profit / summary.total_revenue) * 10000) /
+          100
+        : 0;
+
+    return { startDate, endDate, summary, items };
+  },
+
+  /**
    * Laba per Produk — keuntungan (pendapatan - HPP) tiap produk yang terjual
    * dalam suatu periode. HPP memakai harga modal (harga beli dari supplier)
    * yang tersimpan di setiap item transaksi, jadi produk dengan margin tipis
@@ -217,6 +282,56 @@ const transactionService = {
       tx_count: Number(row.tx_count || 0),
       revenue: Number(row.revenue || 0),
     }));
+  },
+
+  /**
+   * Ringkasan dashboard untuk rentang tanggal BEBAS (custom range, satu
+   * tahun tertentu, dsb). Dipakai oleh filter tanggal fleksibel di halaman
+   * Dashboard — beda dari dashboardSummary() yang selalu memakai patokan
+   * tetap (hari ini/minggu ini/bulan berjalan).
+   */
+  async dashboardPeriodSummary({ start_date, end_date }) {
+    const accountingModel = require("../models/accountingModel");
+    const { startDate, endDate } = defaultDateRange(start_date, end_date);
+
+    const [
+      revenueHistory,
+      salesSummary,
+      topProducts,
+      expensesByCategory,
+      totalExpenses,
+    ] = await Promise.all([
+      transactionModel.revenueHistoryRange(startDate, endDate),
+      transactionModel.salesSummary(startDate, endDate),
+      transactionModel.topProducts(startDate, endDate, 5),
+      accountingModel.expensesGroupedByCategory(startDate, endDate),
+      accountingModel.totalExpensesInPeriod(startDate, endDate),
+    ]);
+
+    return {
+      startDate,
+      endDate,
+      revenue: Number(salesSummary?.total_revenue || 0),
+      txCount: Number(salesSummary?.total_transactions || 0),
+      avgTransaction: Number(salesSummary?.avg_transaction || 0),
+      revenueHistory: (revenueHistory || []).map((row) => ({
+        date: row.date,
+        tx_count: Number(row.tx_count || 0),
+        revenue: Number(row.revenue || 0),
+      })),
+      topProducts: (topProducts || []).map((row) => ({
+        name: row.name,
+        category: row.category,
+        qty: Number(row.total_qty || 0),
+        revenue: Number(row.total_revenue || 0),
+      })),
+      expensesByCategory: (expensesByCategory || []).map((row) => ({
+        category: row.category,
+        total: Number(row.total || 0),
+        entry_count: Number(row.entry_count || 0),
+      })),
+      expensesTotal: Number(totalExpenses?.total_expenses || 0),
+    };
   },
 
   async dashboardSummary() {

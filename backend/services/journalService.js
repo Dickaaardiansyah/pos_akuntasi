@@ -70,6 +70,57 @@ const CASH_IN_CATEGORY_ACCOUNT = {
   // pengembalian, lainnya → pendapatan lain-lain
 };
 
+// ─── Laporan Arus Kas — klasifikasi tiap jenis transaksi (reference_type
+// pada journal_entries) ke dalam 3 aktivitas standar laporan arus kas.
+// Hampir seluruh transaksi toko retail ini adalah Aktivitas Operasi (jual-
+// beli barang dagang sehari-hari); hanya Modal Usaha (setoran/penarikan
+// modal pemilik) yang tergolong Aktivitas Pendanaan. Aktivitas Investasi
+// disediakan strukturnya untuk masa depan (mis. pembelian aset tetap) —
+// saat ini akan selalu bernilai nol karena belum ada modul untuk itu.
+const CASH_FLOW_ACTIVITY = {
+  sale: "operasi",
+  purchase: "operasi",
+  expense: "operasi",
+  cash_movement: "operasi",
+  cash_shift_close: "operasi",
+  stock_opname: "operasi",
+  receivable_payment: "operasi",
+  payable_payment: "operasi",
+  manual: "operasi",
+  capital: "pendanaan",
+};
+
+const CASH_FLOW_LABELS = {
+  sale: "Penerimaan Penjualan",
+  purchase: "Pembayaran Pembelian Barang Dagang",
+  expense: "Pembayaran Beban Operasional",
+  cash_movement: "Kas Masuk/Keluar Kas Kecil",
+  cash_shift_close: "Penyesuaian Selisih Tutup Kas",
+  stock_opname: "Penyesuaian Stock Opname (Kas)",
+  receivable_payment: "Penerimaan Pembayaran Piutang",
+  payable_payment: "Pembayaran Hutang Supplier",
+  manual: "Jurnal Manual Lainnya",
+  capital: "Setoran / Penarikan Modal Usaha",
+};
+
+const CASH_FLOW_SECTION_LABELS = {
+  operasi: "Aktivitas Operasi",
+  investasi: "Aktivitas Investasi",
+  pendanaan: "Aktivitas Pendanaan",
+};
+
+function defaultCashFlowRange(startDate, endDate) {
+  const now = new Date();
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+  const pad = (n) => String(n).padStart(2, "0");
+  const toISO = (d) =>
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return {
+    startDate: startDate || toISO(firstDay),
+    endDate: endDate || toISO(now),
+  };
+}
+
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
@@ -363,6 +414,95 @@ const journalService = {
               labaRugiBerjalan),
         ),
       },
+    };
+  },
+
+  // ─── Laporan Arus Kas (Cash Flow Statement — metode langsung) ───────────
+  // Dibangun dari jurnal (bukan tabel terpisah), sama seperti Buku Besar &
+  // Neraca Saldo: mengambil seluruh mutasi akun Kas (1100) + Kas di Bank
+  // (1150), dikelompokkan per jenis transaksi lalu dipetakan ke 3 aktivitas
+  // standar (Operasi/Investasi/Pendanaan). Saldo Kas Akhir = Saldo Awal +
+  // seluruh arus kas bersih periode ini — HARUS sama dengan saldo akun Kas
+  // + Bank pada Neraca Saldo per tanggal akhir, karena sumber datanya sama.
+  async cashFlowReport({ start_date, end_date }) {
+    const { startDate, endDate } = defaultCashFlowRange(start_date, end_date);
+    const kasId = await accountIdByCode(ACC.KAS);
+    const bankId = await accountIdByCode(ACC.BANK);
+
+    const [opening, movementRows] = await Promise.all([
+      journalModel.cashOpeningBalance(kasId, bankId, startDate),
+      journalModel.cashMovementsByReferenceType(
+        kasId,
+        bankId,
+        startDate,
+        endDate,
+      ),
+    ]);
+
+    const openingBalance = round2(
+      Number(opening.total_debit) - Number(opening.total_credit),
+    );
+
+    const activities = {
+      operasi: {
+        label: CASH_FLOW_SECTION_LABELS.operasi,
+        inflow: 0,
+        outflow: 0,
+        net: 0,
+        items: [],
+      },
+      investasi: {
+        label: CASH_FLOW_SECTION_LABELS.investasi,
+        inflow: 0,
+        outflow: 0,
+        net: 0,
+        items: [],
+      },
+      pendanaan: {
+        label: CASH_FLOW_SECTION_LABELS.pendanaan,
+        inflow: 0,
+        outflow: 0,
+        net: 0,
+        items: [],
+      },
+    };
+
+    movementRows.forEach((r) => {
+      const section = CASH_FLOW_ACTIVITY[r.reference_type] || "operasi";
+      const inflow = round2(Number(r.total_debit));
+      const outflow = round2(Number(r.total_credit));
+      activities[section].inflow = round2(activities[section].inflow + inflow);
+      activities[section].outflow = round2(
+        activities[section].outflow + outflow,
+      );
+      activities[section].items.push({
+        reference_type: r.reference_type,
+        label: CASH_FLOW_LABELS[r.reference_type] || r.reference_type,
+        inflow,
+        outflow,
+        net: round2(inflow - outflow),
+      });
+    });
+
+    Object.values(activities).forEach((a) => {
+      a.net = round2(a.inflow - a.outflow);
+      a.items.sort((x, y) => y.net - x.net);
+    });
+
+    const netCashFlow = round2(
+      activities.operasi.net +
+        activities.investasi.net +
+        activities.pendanaan.net,
+    );
+    const closingBalance = round2(openingBalance + netCashFlow);
+
+    return {
+      startDate,
+      endDate,
+      openingBalance,
+      closingBalance,
+      netCashFlow,
+      activities,
     };
   },
 

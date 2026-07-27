@@ -58,9 +58,17 @@ export function ConfirmDialog({ title, message, onConfirm, onCancel, danger = fa
   );
 }
 
-export function StatCard({ icon: Icon, tone = "blue", label, value, change, changeTone = "neutral" }) {
+export function StatCard({ icon: Icon, tone = "blue", label, value, change, changeTone = "neutral", onClick }) {
+  const clickable = typeof onClick === "function";
   return (
-    <div className="stat-card" data-tone={tone}>
+    <div
+      className={`stat-card${clickable ? " stat-card--clickable" : ""}`}
+      data-tone={tone}
+      onClick={onClick}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={clickable ? (e) => { if (e.key === "Enter") onClick(e); } : undefined}
+    >
       <div className={`stat-icon stat-icon--${tone}`}>
         <Icon size={20} />
       </div>

@@ -250,6 +250,77 @@ const journalModel = {
       params,
     );
   },
+  // ─── Arus Kas (Cash Flow) — mutasi akun Kas (1100) & Kas di Bank (1150) ──
+  // Saldo kas sebelum start_date (dasar "Saldo Kas Awal" laporan arus kas).
+  cashOpeningBalance(kasAccountId, bankAccountId, startDate) {
+    if (!startDate) {
+      return Promise.resolve({ total_debit: 0, total_credit: 0 });
+    }
+    return queryOne(
+      `SELECT COALESCE(SUM(jel.debit),0) AS total_debit, COALESCE(SUM(jel.credit),0) AS total_credit
+       FROM journal_entry_lines jel
+       JOIN journal_entries je ON je.id = jel.journal_entry_id
+       WHERE jel.account_id IN (?, ?) AND je.entry_date < ?`,
+      [kasAccountId, bankAccountId, startDate],
+    );
+  },
+
+  // Mutasi kas dalam rentang tanggal, dikelompokkan per jenis transaksi
+  // (reference_type) — dasar pengelompokan Aktivitas Operasi/Investasi/
+  // Pendanaan pada laporan arus kas (lihat journalService.cashFlowReport()).
+  cashMovementsByReferenceType(
+    kasAccountId,
+    bankAccountId,
+    startDate,
+    endDate,
+  ) {
+    const params = [kasAccountId, bankAccountId];
+    let where = "WHERE jel.account_id IN (?, ?)";
+    if (startDate) {
+      where += " AND je.entry_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND je.entry_date <= ?";
+      params.push(endDate);
+    }
+    return query(
+      `SELECT je.reference_type,
+              COALESCE(SUM(jel.debit),0) AS total_debit,
+              COALESCE(SUM(jel.credit),0) AS total_credit,
+              COUNT(*) AS line_count
+       FROM journal_entry_lines jel
+       JOIN journal_entries je ON je.id = jel.journal_entry_id
+       ${where}
+       GROUP BY je.reference_type`,
+      params,
+    );
+  },
+
+  // Rincian tiap baris mutasi kas (untuk tabel detail transaksi arus kas),
+  // diurutkan kronologis supaya bisa dihitung saldo berjalan seperti Buku Besar.
+  cashMovementDetails(kasAccountId, bankAccountId, startDate, endDate) {
+    const params = [kasAccountId, bankAccountId];
+    let where = "WHERE jel.account_id IN (?, ?)";
+    if (startDate) {
+      where += " AND je.entry_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND je.entry_date <= ?";
+      params.push(endDate);
+    }
+    return query(
+      `SELECT je.entry_date, je.entry_code, je.description, je.reference_type,
+              je.reference_code, jel.debit, jel.credit, coa.account_code, coa.account_name
+       FROM journal_entry_lines jel
+       JOIN journal_entries je ON je.id = jel.journal_entry_id
+       JOIN chart_of_accounts coa ON coa.id = jel.account_id
+       ${where}
+       ORDER BY je.entry_date ASC, je.id ASC, jel.id ASC`,
+      params,
+    );
+  },
 };
 
 module.exports = journalModel;

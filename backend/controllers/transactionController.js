@@ -29,8 +29,25 @@ exports.getProductProfitReport = asyncHandler(async (req, res) => {
   res.json({ success: true, data: report });
 });
 
+exports.getSalesByCustomerReport = asyncHandler(async (req, res) => {
+  const report = await transactionService.salesByCustomerReport(req.query);
+  res.json({ success: true, data: report });
+});
+
 exports.getDashboardSummary = asyncHandler(async (req, res) => {
   const summary = await transactionService.dashboardSummary();
+  res.json({ success: true, data: summary });
+});
+
+// Ringkasan dashboard untuk rentang tanggal fleksibel yang dipilih user
+// (custom range, tahun tertentu, dsb) — dipakai oleh filter tanggal
+// fleksibel dan tombol ekspor PDF/Excel di halaman Dashboard.
+exports.getDashboardPeriodSummary = asyncHandler(async (req, res) => {
+  const { start_date, end_date } = req.query;
+  const summary = await transactionService.dashboardPeriodSummary({
+    start_date,
+    end_date,
+  });
   res.json({ success: true, data: summary });
 });
 

@@ -15,7 +15,7 @@ function today() {
 }
 
 export function useJournalPresenter() {
-  const [tab, setTab] = useState("jurnal"); // coa | jurnal | buku-besar | neraca | modal
+  const [tab, setTab] = useState("jurnal"); // coa | jurnal | buku-besar | neraca | arus-kas | modal
 
   // ─── Chart of Accounts ────────────────────────────────────────────────
   const [accounts, setAccounts] = useState([]);
@@ -228,6 +228,36 @@ export function useJournalPresenter() {
     if (tab === "neraca") loadTrialBalance();
   }, [tab, loadTrialBalance]);
 
+  // ─── Laporan Arus Kas ────────────────────────────────────────────────────
+  function firstDayOfMonth() {
+    const d = new Date();
+    d.setDate(1);
+    return d.toISOString().split("T")[0];
+  }
+  const [cashFlowStartDate, setCashFlowStartDate] = useState(firstDayOfMonth());
+  const [cashFlowEndDate, setCashFlowEndDate] = useState(today());
+  const [cashFlow, setCashFlow] = useState(null);
+  const [cashFlowLoading, setCashFlowLoading] = useState(true);
+
+  const loadCashFlow = useCallback(async () => {
+    setCashFlowLoading(true);
+    try {
+      const res = await journalModel.getCashFlow({
+        start_date: cashFlowStartDate || undefined,
+        end_date: cashFlowEndDate || undefined,
+      });
+      setCashFlow(res.data);
+    } catch {
+      toast.error("Gagal memuat laporan arus kas");
+    } finally {
+      setCashFlowLoading(false);
+    }
+  }, [cashFlowStartDate, cashFlowEndDate]);
+
+  useEffect(() => {
+    if (tab === "arus-kas") loadCashFlow();
+  }, [tab, loadCashFlow]);
+
   // ─── Modal Usaha (Modal Awal, setoran & penarikan modal) ─────────────────
   const [capitalSummary, setCapitalSummary] = useState(null);
   const [capitalSummaryLoading, setCapitalSummaryLoading] = useState(true);
@@ -377,6 +407,13 @@ export function useJournalPresenter() {
     setTrialBalanceDate,
     trialBalance,
     trialBalanceLoading,
+
+    cashFlowStartDate,
+    setCashFlowStartDate,
+    cashFlowEndDate,
+    setCashFlowEndDate,
+    cashFlow,
+    cashFlowLoading,
 
     capitalSummary,
     capitalSummaryLoading,

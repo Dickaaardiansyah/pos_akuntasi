@@ -227,8 +227,15 @@ const transactionModel = {
     });
   },
 
+  // Riwayat Transaksi TIDAK menampilkan transaksi Open Bill — transaksi ini
+  // sudah punya tempatnya sendiri di halaman Piutang/Open Bill (tabel
+  // receivables), jadi tidak perlu dobel muncul di daftar riwayat transaksi
+  // biasa. Transaksi tetap tersimpan penuh di tabel `transactions` (stok,
+  // jurnal, dsb tetap jalan seperti biasa) — hanya query LIST ini yang
+  // menyaringnya keluar.
   findAll({ startDate, endDate, paymentMethod, limit, offset }) {
-    let where = "WHERE t.status = 'completed'";
+    let where =
+      "WHERE t.status = 'completed' AND t.payment_method != 'open_bill'";
     const params = [];
     if (startDate) {
       where += " AND DATE(t.created_at) >= ?";
@@ -347,6 +354,48 @@ const transactionModel = {
     );
   },
 
+  // ─── Laporan Penjualan berdasarkan Pelanggan ───────────────────────────
+  // Semua transaksi tanpa pelanggan terdaftar (customer_id NULL — dijual ke
+  // pelanggan umum/walk-in) digabung jadi satu baris "Pelanggan Umum",
+  // supaya tidak pecah jadi banyak baris hanya karena nama yang diketik
+  // kasir berbeda-beda. Pelanggan yang tercatat (customer_id terisi)
+  // dikelompokkan per ID, bukan per nama, supaya tetap akurat walau nama
+  // pelanggan diubah di kemudian hari.
+  salesByCustomer(startDate, endDate) {
+    return query(
+      `SELECT
+          CASE WHEN t.customer_id IS NULL THEN 0 ELSE t.customer_id END AS customer_id,
+          CASE WHEN t.customer_id IS NULL THEN 'Pelanggan Umum' ELSE MAX(t.customer_name) END AS customer_name,
+          COUNT(*) AS transaction_count,
+          SUM(t.final_amount) AS total_revenue,
+          SUM(t.discount_amount) AS total_discount,
+          AVG(t.final_amount) AS avg_transaction,
+          MAX(t.created_at) AS last_transaction_at
+       FROM transactions t
+       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.status = 'completed'
+       GROUP BY CASE WHEN t.customer_id IS NULL THEN 0 ELSE t.customer_id END
+       ORDER BY total_revenue DESC`,
+      [startDate, endDate],
+    );
+  },
+
+  // Qty & HPP per pelanggan — query terpisah dari salesByCustomer supaya
+  // JOIN ke transaction_items (satu transaksi bisa banyak item) tidak
+  // menggandakan SUM(final_amount) dkk. pada query header di atas.
+  cogsByCustomer(startDate, endDate) {
+    return query(
+      `SELECT
+          CASE WHEN t.customer_id IS NULL THEN 0 ELSE t.customer_id END AS customer_id,
+          COALESCE(SUM(ti.quantity), 0) AS total_qty,
+          COALESCE(SUM(ti.unit_cost * ti.quantity), 0) AS total_cogs
+       FROM transaction_items ti
+       JOIN transactions t ON ti.transaction_id = t.id
+       WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.status = 'completed'
+       GROUP BY CASE WHEN t.customer_id IS NULL THEN 0 ELSE t.customer_id END`,
+      [startDate, endDate],
+    );
+  },
+
   // ─── Laba per Produk — rincian keuntungan (pendapatan - HPP) per produk ───
   // HPP di sini memakai unit_cost yang tersimpan sebagai snapshot di setiap
   // transaction_items, yaitu harga modal (harga beli dari supplier) produk
@@ -414,6 +463,18 @@ const transactionModel = {
        FROM transactions WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY) AND status = 'completed'
        GROUP BY DATE(created_at) ORDER BY date ASC`,
       [safeDays],
+    );
+  },
+  // Riwayat pendapatan/transaksi harian untuk rentang tanggal BEBAS (custom
+  // range, tahun tertentu, dsb) — dipakai oleh filter tanggal fleksibel pada
+  // dashboard (beda dengan dashboardRevenueHistory yang selalu N hari terakhir
+  // dari hari ini).
+  revenueHistoryRange(startDate, endDate) {
+    return query(
+      `SELECT DATE(created_at) AS date, COALESCE(COUNT(*),0) AS tx_count, COALESCE(SUM(final_amount),0) AS revenue
+       FROM transactions WHERE DATE(created_at) BETWEEN ? AND ? AND status = 'completed'
+       GROUP BY DATE(created_at) ORDER BY date ASC`,
+      [startDate, endDate],
     );
   },
 };

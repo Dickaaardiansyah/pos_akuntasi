@@ -14,4 +14,5 @@ export const journalModel = {
 
   getLedger: (params) => httpClient.get("/journal/ledger", params),
   getTrialBalance: (params) => httpClient.get("/journal/trial-balance", params),
+  getCashFlow: (params) => httpClient.get("/journal/cash-flow", params),
 };

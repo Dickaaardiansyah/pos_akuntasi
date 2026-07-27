@@ -1,5 +1,6 @@
 // src/presenters/useTransactionsPresenter.js
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { transactionModel } from "../models/transactionModel";
 import { settingsModel } from "../models/settingsModel";
@@ -23,6 +24,14 @@ function todayStr() {
 const FETCH_LIMIT = 1000;
 
 export function useTransactionsPresenter() {
+  // Drill-down dari Dashboard (mis. klik kartu "Pendapatan Bulan Ini") datang
+  // lewat query param ?start_date=&end_date= — kalau ada, langsung dipakai
+  // sebagai filter awal (mode "custom") alih-alih default "Hari Ini".
+  const [searchParams] = useSearchParams();
+  const drillStart = searchParams.get("start_date");
+  const drillEnd = searchParams.get("end_date");
+  const hasDrillDown = !!(drillStart || drillEnd);
+
   const [transactions, setTransactions] = useState([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState({
@@ -31,9 +40,13 @@ export function useTransactionsPresenter() {
   });
   const [loading, setLoading] = useState(true);
   // Filter cepat: "today" (Hari Ini), "all" (Semua), "custom" (rentang tanggal manual).
-  const [quickFilter, setQuickFilter] = useState("today");
-  const [startDate, setStartDate] = useState(todayStr());
-  const [endDate, setEndDate] = useState(todayStr());
+  const [quickFilter, setQuickFilter] = useState(
+    hasDrillDown ? "custom" : "today",
+  );
+  const [startDate, setStartDate] = useState(
+    drillStart || drillEnd || todayStr(),
+  );
+  const [endDate, setEndDate] = useState(drillEnd || drillStart || todayStr());
   const [paymentMethod, setPaymentMethod] = useState("");
   const [selected, setSelected] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);

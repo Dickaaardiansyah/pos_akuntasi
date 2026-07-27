@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import {
   useReportsPresenter, SALES_SORT_OPTIONS, PURCHASE_SORT_OPTIONS,
-  QUICK_RANGE_OPTIONS, PROFIT_SORT_OPTIONS,
+  QUICK_RANGE_OPTIONS, PROFIT_SORT_OPTIONS, CUSTOMER_SORT_OPTIONS,
 } from "../../presenters/useReportsPresenter";
 import { PageLoader, StatCard, SectionHeader, EmptyState, Badge } from "../components/UI";
 import { formatRupiah, formatDate, formatChartPeriod, formatNumber } from "../../utils/format";
@@ -20,6 +20,7 @@ import { printTabularReport, exportTabularReportExcel } from "../../utils/printL
 
 const REPORT_ICONS = {
   penjualan: TrendingUp,
+  penjualanPelanggan: Users,
   labaProduk: Wallet,
   barangMasuk: Truck,
   barangExpired: PackageX,
@@ -85,6 +86,16 @@ function ReportFilterBar({ r }) {
           <option value="weekly">Mingguan</option>
           <option value="monthly">Bulanan</option>
         </select>
+        <input type="date" className="form-input" value={r.startDate} onChange={(e) => r.setStartDate(e.target.value)} />
+        <span className="text-muted text-sm">s/d</span>
+        <input type="date" className="form-input" value={r.endDate} onChange={(e) => r.setEndDate(e.target.value)} />
+      </div>
+    );
+  }
+
+  if (r.reportType === "penjualanPelanggan") {
+    return (
+      <div className="filter-bar">
         <input type="date" className="form-input" value={r.startDate} onChange={(e) => r.setStartDate(e.target.value)} />
         <span className="text-muted text-sm">s/d</span>
         <input type="date" className="form-input" value={r.endDate} onChange={(e) => r.setEndDate(e.target.value)} />
@@ -191,6 +202,31 @@ function buildExportPayload(r) {
       ],
     };
   }
+  if (r.reportType === "penjualanPelanggan" && r.customerReport) {
+    const s = r.customerReport.summary || {};
+    return {
+      title: "Laporan Penjualan per Pelanggan",
+      periodLabel: `${formatDate(r.startDate)} – ${formatDate(r.endDate)}`,
+      columns: [
+        { key: "customer_name", label: "Pelanggan" }, { key: "transaction_count", label: "Transaksi" },
+        { key: "total_qty", label: "Qty" }, { key: "total_revenue", label: "Pendapatan" },
+        { key: "total_cogs", label: "HPP" }, { key: "total_profit", label: "Laba" },
+      ],
+      rows: (r.sortedCustomers || []).map((c) => ({
+        customer_name: c.customer_name, transaction_count: c.transaction_count, total_qty: c.total_qty,
+        total_revenue: formatRupiah(c.total_revenue), total_cogs: formatRupiah(c.total_cogs),
+        total_profit: formatRupiah(c.total_profit),
+      })),
+      summary: [
+        { label: "Jumlah Pelanggan", value: s.total_customers || 0 },
+        { label: "Total Transaksi", value: s.total_transactions || 0 },
+        { label: "Total Pendapatan", value: formatRupiah(s.total_revenue || 0) },
+        { label: "Total HPP", value: formatRupiah(s.total_cogs || 0) },
+        { label: "Total Laba", value: formatRupiah(s.total_profit || 0) },
+        { label: "Margin Laba", value: `${(s.margin_percent || 0).toFixed(1)}%` },
+      ],
+    };
+  }
   if (r.reportType === "labaProduk" && r.profitReport) {
     const s = r.profitReport.summary || {};
     return {
@@ -261,6 +297,7 @@ function buildExportPayload(r) {
 // ── Konten laporan, sesuai jenis yang aktif ────────────────────────────────
 function ReportContent({ r }) {
   if (r.reportType === "penjualan") return <PenjualanContent r={r} />;
+  if (r.reportType === "penjualanPelanggan") return <PenjualanPelangganContent r={r} />;
   if (r.reportType === "labaProduk") return <LabaProdukContent r={r} />;
   if (r.reportType === "barangMasuk") return <BarangMasukContent r={r} />;
   if (r.reportType === "barangExpired") return <BarangExpiredContent r={r} />;
@@ -325,6 +362,73 @@ function PenjualanContent({ r }) {
             </table>
           </div>
         </div>
+      </div>
+    </>
+  );
+}
+
+function PenjualanPelangganContent({ r }) {
+  const rep = r.customerReport;
+  if (!rep) return null;
+  const s = rep.summary || {};
+  const items = r.sortedCustomers || [];
+
+  return (
+    <>
+      <div className="stats-grid">
+        <StatCard icon={Users} tone="blue" label="Jumlah Pelanggan" value={s.total_customers || 0} />
+        <StatCard icon={ShoppingCart} tone="green" label="Total Transaksi" value={s.total_transactions || 0} />
+        <StatCard icon={TrendingUp} tone="purple" label="Total Pendapatan" value={formatRupiah(s.total_revenue || 0)} />
+        <StatCard icon={Wallet} tone="orange" label="Total Laba" value={formatRupiah(s.total_profit || 0)} />
+        <StatCard icon={Percent} tone="cyan" label="Margin Laba" value={`${(s.margin_percent || 0).toFixed(1)}%`} />
+      </div>
+
+      <div className="card">
+        <SectionHeader
+          title="Penjualan per Pelanggan"
+          subtitle={`${formatDate(r.startDate)} – ${formatDate(r.endDate)} · ${items.length} pelanggan`}
+          action={
+            <select className="form-select" style={{ width: "auto" }} value={r.customerSort} onChange={(e) => r.setCustomerSort(e.target.value)}>
+              {CUSTOMER_SORT_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+          }
+        />
+        {items.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="Belum ada penjualan pada periode ini"
+            description="Coba pilih rentang tanggal lain untuk melihat penjualan per pelanggan"
+          />
+        ) : (
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Pelanggan</th><th>Transaksi</th><th>Qty</th>
+                  <th>Pendapatan</th><th>HPP</th><th>Laba</th><th>Margin</th><th>Terakhir Belanja</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c) => (
+                  <tr key={c.customer_id ?? "umum"}>
+                    <td>{c.customer_name}{!c.customer_id && <span style={{ marginLeft: 6 }}><Badge variant="blue">Umum</Badge></span>}</td>
+                    <td>{c.transaction_count}</td>
+                    <td>{c.total_qty}</td>
+                    <td className="font-mono">{formatRupiah(c.total_revenue)}</td>
+                    <td className="font-mono text-muted">{formatRupiah(c.total_cogs)}</td>
+                    <td className={`font-mono ${c.total_profit < 0 ? "text-danger" : "text-success"}`}>{formatRupiah(c.total_profit)}</td>
+                    <td>
+                      <Badge variant={c.margin_percent < 0 ? "red" : c.margin_percent < 10 ? "orange" : "green"}>
+                        {c.margin_percent.toFixed(1)}%
+                      </Badge>
+                    </td>
+                    <td className="text-sm text-muted">{c.last_transaction_at ? formatDate(c.last_transaction_at) : "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </>
   );

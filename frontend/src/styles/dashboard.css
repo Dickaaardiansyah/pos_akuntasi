@@ -91,6 +91,49 @@
   border-color: var(--border-light);
 }
 
+.dashboard-page .stat-card--clickable { cursor: pointer; }
+.dashboard-page .stat-card--clickable:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+/* ── Filter tanggal fleksibel + tombol ekspor ──────────────────────────────── */
+.dashboard-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.dashboard-filter-bar__inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dashboard-filter-select,
+.dashboard-filter-date {
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.dashboard-filter-date { cursor: text; font-weight: 500; }
+
+.dashboard-filter-bar__spacer { flex: 1; }
+
+.dashboard-export-group {
+  display: flex;
+  gap: 8px;
+}
+
 /* ── Cards umum (grafik, ringkasan, peringkat) — shadow lembut + hover halus ── */
 .dashboard-page .card {
   border-color: rgba(229,233,240,0.7);

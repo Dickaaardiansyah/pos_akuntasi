@@ -21,6 +21,11 @@ router.get(
   transactionController.getProductProfitReport,
 );
 router.get(
+  "/reports/sales-by-customer",
+  authorize("admin"),
+  transactionController.getSalesByCustomerReport,
+);
+router.get(
   "/dashboard/summary",
   authorize("admin"),
   transactionController.getDashboardSummary,
@@ -29,6 +34,11 @@ router.get(
   "/dashboard/revenue-history",
   authorize("admin"),
   transactionController.getDashboardRevenueHistory,
+);
+router.get(
+  "/dashboard/period-summary",
+  authorize("admin"),
+  transactionController.getDashboardPeriodSummary,
 );
 
 module.exports = router;

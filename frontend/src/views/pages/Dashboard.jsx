@@ -1,18 +1,79 @@
 // src/views/pages/Dashboard.jsx
-import { Link } from "react-router-dom";
-import { DollarSign, ShoppingCart, TrendingUp, TrendingDown, Package, AlertTriangle, FileBarChart2, CalendarRange, Wallet, Boxes, Receipt, MinusCircle, Award, CalendarDays, CircleDot } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { DollarSign, ShoppingCart, TrendingUp, TrendingDown, Package, AlertTriangle, FileBarChart2, CalendarRange, Wallet, Boxes, Receipt, MinusCircle, Award, CalendarDays, CircleDot, FileDown, FileSpreadsheet } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { useDashboardPresenter } from "../../presenters/useDashboardPresenter";
+import toast from "react-hot-toast";
+import {
+  useDashboardPresenter,
+  DASHBOARD_FILTER_OPTIONS,
+  availableYears,
+} from "../../presenters/useDashboardPresenter";
 import { StatCard, PageLoader, SectionHeader } from "../components/UI";
 import { formatRupiah } from "../../utils/format";
+import { printDashboardReport, exportDashboardExcel } from "../../utils/exportDashboard";
 import { useAuth } from "../../context/AuthContext";
 import { useShift } from "../../context/ShiftContext";
 
-const CHART_RANGE_OPTIONS = [
-  { label: "7 Hari", days: 7 },
-  { label: "14 Hari", days: 14 },
-  { label: "30 Hari", days: 30 },
-];
+function DashboardDateFilter({
+  filterMode, setFilterMode,
+  selectedYear, setSelectedYear,
+  customStart, setCustomStart,
+  customEnd, setCustomEnd,
+  onExportPdf, onExportExcel,
+}) {
+  return (
+    <div className="dashboard-filter-bar">
+      <div className="dashboard-filter-bar__inputs">
+        <select
+          className="dashboard-filter-select"
+          value={filterMode}
+          onChange={(e) => setFilterMode(e.target.value)}
+        >
+          {DASHBOARD_FILTER_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+
+        {filterMode === "year" && (
+          <select
+            className="dashboard-filter-select"
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+          >
+            {availableYears().map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+        )}
+
+        {filterMode === "custom" && (
+          <>
+            <input
+              type="date" className="dashboard-filter-date"
+              value={customStart} onChange={(e) => setCustomStart(e.target.value)}
+            />
+            <span className="text-muted text-sm">s/d</span>
+            <input
+              type="date" className="dashboard-filter-date"
+              value={customEnd} onChange={(e) => setCustomEnd(e.target.value)}
+            />
+          </>
+        )}
+      </div>
+
+      <div className="dashboard-filter-bar__spacer" />
+
+      <div className="dashboard-export-group">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onExportPdf}>
+          <FileDown size={14} /> PDF
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onExportExcel}>
+          <FileSpreadsheet size={14} /> Excel
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function getInitials(name) {
   if (!name) return "?";
@@ -64,13 +125,51 @@ function formatChangeText(pct) {
   return `${arrow} ${Math.abs(pct)}% dari kemarin`;
 }
 
+function todayStr() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export default function Dashboard() {
+  const navigate = useNavigate();
   const {
     summary, loading, chartData, todayRevenuePct, todayTxPct, incomeStatement, loadingIncome,
-    chartRangeDays, setChartRangeDays, loadingChart,
+    filterMode, setFilterMode, selectedYear, setSelectedYear, customStart, setCustomStart,
+    customEnd, setCustomEnd, range, periodSummary, loadingPeriod, storeSettings,
   } = useDashboardPresenter();
 
   if (loading) return <PageLoader text="Memuat dashboard..." />;
+
+  function goToTransactions(startDate, endDate) {
+    navigate(`/transaksi?start_date=${startDate}&end_date=${endDate}`);
+  }
+
+  function handleExportPdf() {
+    if (!periodSummary) {
+      toast.error("Data periode belum siap, coba lagi sebentar");
+      return;
+    }
+    printDashboardReport({
+      storeSettings,
+      periodLabel: range.label,
+      periodSummary,
+      incomeStatement,
+    });
+  }
+
+  function handleExportExcel() {
+    if (!periodSummary) {
+      toast.error("Data periode belum siap, coba lagi sebentar");
+      return;
+    }
+    exportDashboardExcel({
+      storeSettings,
+      periodLabel: range.label,
+      periodSummary,
+      incomeStatement,
+    });
+  }
 
   return (
     <div className="fade-in dashboard-page">
@@ -83,32 +182,48 @@ export default function Dashboard() {
       </div>
 
       <div className="page-body">
+        <DashboardDateFilter
+          filterMode={filterMode} setFilterMode={setFilterMode}
+          selectedYear={selectedYear} setSelectedYear={setSelectedYear}
+          customStart={customStart} setCustomStart={setCustomStart}
+          customEnd={customEnd} setCustomEnd={setCustomEnd}
+          onExportPdf={handleExportPdf} onExportExcel={handleExportExcel}
+        />
+
         <div className="stats-grid">
           <StatCard
             icon={DollarSign} tone="blue" label="Pendapatan Hari Ini"
             value={formatRupiah(summary.today.revenue)}
             change={formatChangeText(todayRevenuePct !== null ? Number(todayRevenuePct) : null)}
             changeTone={todayRevenuePct >= 0 ? "positive" : "negative"}
+            onClick={() => goToTransactions(todayStr(), todayStr())}
           />
           <StatCard
             icon={ShoppingCart} tone="green" label="Transaksi Hari Ini"
             value={summary.today.tx_count}
             change={formatChangeText(todayTxPct !== null ? Number(todayTxPct) : null)}
             changeTone={todayTxPct >= 0 ? "positive" : "negative"}
+            onClick={() => goToTransactions(todayStr(), todayStr())}
           />
           <StatCard
             icon={CalendarRange} tone="cyan" label="Pendapatan Minggu Ini"
             value={formatRupiah(summary.thisWeek.revenue)}
             change={`${summary.thisWeek.tx_count} transaksi`} changeTone="neutral"
           />
-          <StatCard icon={TrendingUp} tone="purple" label="Pendapatan Bulan Ini" value={formatRupiah(summary.thisMonth.revenue)} />
           <StatCard
-            icon={TrendingUp} tone="green" label="Laba Kotor Bulan Ini"
+            icon={TrendingUp} tone="purple" label={`Pendapatan (${range.label})`}
+            value={loadingPeriod || !periodSummary ? "..." : formatRupiah(periodSummary.revenue)}
+            change={loadingPeriod || !periodSummary ? undefined : `${periodSummary.txCount} transaksi — klik untuk lihat rincian`}
+            changeTone="neutral"
+            onClick={() => goToTransactions(range.start, range.end)}
+          />
+          <StatCard
+            icon={TrendingUp} tone="green" label={`Laba Kotor (${range.label})`}
             value={loadingIncome || !incomeStatement ? "..." : formatRupiah(incomeStatement.gross_profit)}
           />
           <StatCard
-            icon={MinusCircle} tone="red" label="Total Pengeluaran Bulan Ini"
-            value={formatRupiah(summary.expensesThisMonth)}
+            icon={MinusCircle} tone="red" label={`Total Pengeluaran (${range.label})`}
+            value={loadingPeriod || !periodSummary ? "..." : formatRupiah(periodSummary.expensesTotal)}
           />
           <StatCard
             icon={Wallet} tone={summary.cashShiftOpen ? "blue" : "orange"} label="Saldo Kas"
@@ -137,19 +252,7 @@ export default function Dashboard() {
         <div className="grid-2 mb-4">
           <div className="card chart-card">
             <div className="dashboard-chart-header">
-              <div className="chart-card__title">Tren Pendapatan {chartRangeDays} Hari Terakhir</div>
-              <div className="dashboard-range-group">
-                {CHART_RANGE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.days}
-                    type="button"
-                    className={`dashboard-range-btn ${chartRangeDays === opt.days ? "dashboard-range-btn--active" : ""}`}
-                    onClick={() => setChartRangeDays(opt.days)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <div className="chart-card__title">Tren Pendapatan — {range.label}</div>
             </div>
             <ResponsiveContainer width="100%" height={240}>
               <AreaChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
@@ -172,7 +275,7 @@ export default function Dashboard() {
                   type="monotone" dataKey="revenue" stroke="var(--accent-blue)" fill="url(#revenueGradient)" strokeWidth={2}
                   dot={{ r: 3, stroke: "var(--accent-blue)", strokeWidth: 2, fill: "var(--bg-card)" }}
                   activeDot={{ r: 5, stroke: "var(--accent-blue)", strokeWidth: 2, fill: "var(--accent-blue)" }}
-                  isAnimationActive={!loadingChart}
+                  isAnimationActive={!loadingPeriod}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -180,8 +283,8 @@ export default function Dashboard() {
 
           <div className="card">
             <SectionHeader
-              title="Ringkasan Laba Rugi Bulan Ini"
-              subtitle="Estimasi berjalan, per hari ini"
+              title={`Ringkasan Laba Rugi (${range.label})`}
+              subtitle="Berdasarkan filter tanggal yang dipilih"
               action={<Link to="/laba-rugi" className="btn btn-ghost btn-sm"><FileBarChart2 size={14} /> Detail</Link>}
             />
             {loadingIncome || !incomeStatement ? (
@@ -218,16 +321,17 @@ export default function Dashboard() {
               <div className="dashboard-section-icon dashboard-section-icon--blue"><Award size={16} /></div>
               <div>
                 <div className="ui-section-header__title">Penjualan Terlaris</div>
-                <div className="ui-section-header__subtitle">5 produk dengan omzet tertinggi bulan ini</div>
+                <div className="ui-section-header__subtitle">5 produk dengan omzet tertinggi — {range.label}</div>
               </div>
             </div>
-            {summary.topProducts.length === 0 ? (
-              <div className="text-sm text-muted">Belum ada penjualan tercatat bulan ini.</div>
+            {(periodSummary?.topProducts || []).length === 0 ? (
+              <div className="text-sm text-muted">Belum ada penjualan tercatat pada periode ini.</div>
             ) : (
               <div className="dashboard-rank-list">
                 {(() => {
-                  const maxRevenue = Math.max(...summary.topProducts.map((p) => p.revenue), 1);
-                  return summary.topProducts.map((p, idx) => (
+                  const products = periodSummary.topProducts;
+                  const maxRevenue = Math.max(...products.map((p) => p.revenue), 1);
+                  return products.map((p, idx) => (
                     <div className="dashboard-rank-item" key={`${p.name}-${idx}`}>
                       <div className={`dashboard-rank-item__badge dashboard-rank-item__badge--${idx + 1}`}>{idx + 1}</div>
                       <div className="dashboard-rank-item__body">
@@ -250,16 +354,17 @@ export default function Dashboard() {
               <div className="dashboard-section-icon dashboard-section-icon--red"><Receipt size={16} /></div>
               <div>
                 <div className="ui-section-header__title">Beban Perusahaan</div>
-                <div className="ui-section-header__subtitle">Pengeluaran bulan ini per kategori</div>
+                <div className="ui-section-header__subtitle">Pengeluaran per kategori — {range.label}</div>
               </div>
             </div>
-            {summary.expensesByCategory.length === 0 ? (
-              <div className="text-sm text-muted">Belum ada beban tercatat bulan ini.</div>
+            {(periodSummary?.expensesByCategory || []).length === 0 ? (
+              <div className="text-sm text-muted">Belum ada beban tercatat pada periode ini.</div>
             ) : (
               <div className="dashboard-rank-list">
                 {(() => {
-                  const maxExpense = Math.max(...summary.expensesByCategory.map((e) => e.total), 1);
-                  return summary.expensesByCategory.map((e, idx) => (
+                  const expenses = periodSummary.expensesByCategory;
+                  const maxExpense = Math.max(...expenses.map((e) => e.total), 1);
+                  return expenses.map((e, idx) => (
                     <div className="dashboard-rank-item" key={`${e.category}-${idx}`}>
                       <div className="dashboard-rank-item__badge">{idx + 1}</div>
                       <div className="dashboard-rank-item__body">
@@ -279,7 +384,7 @@ export default function Dashboard() {
         </div>
 
         <div className="card">
-          <div className="chart-card__title">Jumlah Transaksi per Hari</div>
+          <div className="chart-card__title">Jumlah Transaksi per Hari — {range.label}</div>
           <ResponsiveContainer width="100%" height={180}>
             <AreaChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />

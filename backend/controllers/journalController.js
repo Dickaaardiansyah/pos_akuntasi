@@ -62,3 +62,9 @@ exports.getTrialBalance = asyncHandler(async (req, res) => {
   const trialBalance = await journalService.trialBalance(req.query);
   res.json({ success: true, data: trialBalance });
 });
+
+// ─── Laporan Arus Kas ────────────────────────────────────────────────────
+exports.getCashFlowReport = asyncHandler(async (req, res) => {
+  const report = await journalService.cashFlowReport(req.query);
+  res.json({ success: true, data: report });
+});
