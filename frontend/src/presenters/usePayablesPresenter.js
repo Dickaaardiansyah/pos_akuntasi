@@ -7,6 +7,8 @@ import { useState, useEffect, useCallback } from "react";
 import toast from "react-hot-toast";
 import { payableModel } from "../models/payableModel";
 import { purchaseModel } from "../models/purchaseModel";
+import { settingsModel } from "../models/settingsModel";
+import { printBuktiHutang } from "../utils/printBuktiHutang";
 
 export function usePayablesPresenter() {
   const [tab, setTab] = useState("unpaid"); // unpaid | per_supplier | aging | history
@@ -24,6 +26,21 @@ export function usePayablesPresenter() {
   const [historySupplier, setHistorySupplier] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [storeSettings, setStoreSettings] = useState({});
+
+  // Detail & Riwayat Pembayaran berbagi satu fetch (payableModel.getById
+  // sudah menyertakan payments + items barang pembelian jika ada), hanya
+  // beda mode tampilan di modal-nya. Lihat PayableDetailModal di Utang.jsx.
+  const [detail, setDetail] = useState(null); // record lengkap hasil getById
+  const [detailMode, setDetailMode] = useState(null); // 'detail' | 'history' | null
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  useEffect(() => {
+    settingsModel
+      .get()
+      .then((r) => setStoreSettings(r.data || {}))
+      .catch(() => {});
+  }, []);
 
   const loadSuppliers = useCallback(async () => {
     try {
@@ -92,6 +109,46 @@ export function usePayablesPresenter() {
     }
   }
 
+  async function fetchDetail(payable, mode) {
+    setDetailMode(mode);
+    setDetailLoading(true);
+    try {
+      const res = await payableModel.getById(payable.id);
+      setDetail(res.data);
+    } catch (e) {
+      toast.error(e.message || "Gagal memuat detail hutang");
+      setDetailMode(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  // Aksi "Detail" — faktur + daftar barang pembelian (jika ada).
+  function openDetail(payable) {
+    fetchDetail(payable, "detail");
+  }
+
+  // Aksi "Lihat Riwayat Pembayaran" — daftar cicilan/pembayaran faktur ini.
+  function openHistory(payable) {
+    fetchDetail(payable, "history");
+  }
+
+  function closeDetail() {
+    setDetail(null);
+    setDetailMode(null);
+  }
+
+  // Aksi "Cetak Bukti" — ambil data terbaru (termasuk riwayat pembayaran),
+  // lalu cetak lewat window.print() (lihat utils/printBuktiHutang.js).
+  async function printBukti(payable) {
+    try {
+      const res = await payableModel.getById(payable.id);
+      printBuktiHutang(res.data, storeSettings);
+    } catch (e) {
+      toast.error(e.message || "Gagal menyiapkan bukti hutang");
+    }
+  }
+
   const filteredUnpaid = search
     ? unpaid.filter(
         (p) =>
@@ -123,6 +180,13 @@ export function usePayablesPresenter() {
       loadSummary();
     },
     removePayable,
+    detail,
+    detailMode,
+    detailLoading,
+    openDetail,
+    openHistory,
+    closeDetail,
+    printBukti,
   };
 }
 

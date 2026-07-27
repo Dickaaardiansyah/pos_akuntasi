@@ -5,7 +5,7 @@
 // Belum Lunas per Pemasok, Umur Utang, Histori Utang). Mirror dari Piutang.jsx.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState } from "react";
-import { Plus, Wallet2, FileText, Truck, Clock, History, Trash2, BadgeDollarSign } from "lucide-react";
+import { Plus, Wallet2, FileText, Truck, Clock, History, Trash2, BadgeDollarSign, Eye, Printer } from "lucide-react";
 import {
   usePayablesPresenter,
   usePayableFormPresenter,
@@ -78,6 +78,15 @@ export default function Utang() {
       {payTarget && (
         <PayablePaymentModal payable={payTarget} onSuccess={pp.reload} onClose={() => setPayTarget(null)} />
       )}
+      {pp.detailMode && (
+        <PayableDetailModal
+          mode={pp.detailMode}
+          data={pp.detail}
+          loading={pp.detailLoading}
+          onPay={() => { setPayTarget(pp.detail); pp.closeDetail(); }}
+          onClose={pp.closeDetail}
+        />
+      )}
     </div>
   );
 }
@@ -122,7 +131,16 @@ function UnpaidTab({ pp, onPay }) {
                         <button className="btn btn-primary btn-sm" onClick={() => onPay(p)}>
                           <BadgeDollarSign size={13} /> Bayar
                         </button>
-                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pp.removePayable(p)}>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pp.openDetail(p)} title="Detail faktur">
+                          <Eye size={14} />
+                        </button>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pp.openHistory(p)} title="Riwayat pembayaran">
+                          <History size={14} />
+                        </button>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pp.printBukti(p)} title="Cetak bukti">
+                          <Printer size={14} />
+                        </button>
+                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => pp.removePayable(p)} title="Hapus">
                           <Trash2 size={14} />
                         </button>
                       </div>
@@ -245,6 +263,124 @@ function HistoryTab({ pp }) {
         </div>
       )}
     </>
+  );
+}
+
+function PayableDetailModal({ mode, data, loading, onPay, onClose }) {
+  const isHistory = mode === "history";
+  return (
+    <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-header">
+          <h2 className="modal-title">{isHistory ? "Riwayat Pembayaran Hutang" : "Detail Faktur Hutang"}</h2>
+          <button className="btn btn-ghost btn-icon btn-sm" onClick={onClose}>✕</button>
+        </div>
+        <div className="modal-body">
+          {loading && <PageLoader />}
+          {!loading && data && !isHistory && (
+            <>
+              <div className="grid-2 mb-3">
+                <div>
+                  <div className="text-xs text-muted">No. Faktur</div>
+                  <div className="font-mono font-bold">{data.invoice_code}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Pemasok</div>
+                  <div className="font-bold">{data.supplier_name}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Tanggal Faktur</div>
+                  <div>{formatDate(data.invoice_date)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Jatuh Tempo</div>
+                  <div>{formatDate(data.due_date)}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Status</div>
+                  <Badge variant={STATUS_BADGE[data.status]}>{STATUS_LABEL[data.status]}</Badge>
+                </div>
+                <div>
+                  <div className="text-xs text-muted">Sisa Hutang</div>
+                  <div className="font-mono font-bold">{formatRupiah(data.amount - data.paid_amount)}</div>
+                </div>
+              </div>
+
+              <div className="divider" style={{ margin: "12px 0" }} />
+
+              <div className="font-bold text-sm mb-2">Daftar Barang (Pembelian)</div>
+              {data.items && data.items.length > 0 ? (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr><th>Produk</th><th>Qty</th><th>Harga</th><th>Subtotal</th></tr>
+                    </thead>
+                    <tbody>
+                      {data.items.map((it) => (
+                        <tr key={it.id}>
+                          <td>{it.product_name}{it.unit ? ` (${it.unit})` : ""}</td>
+                          <td>{it.quantity}</td>
+                          <td className="font-mono">{formatRupiah(it.unit_cost)}</td>
+                          <td className="font-mono">{formatRupiah(it.subtotal_cost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td colSpan={3} className="text-right font-bold">Total.</td>
+                        <td className="font-mono font-bold">{formatRupiah(data.amount)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted">
+                  Faktur ini dicatat manual (bukan dari Pembelian kredit), jadi tidak ada rincian barang.
+                </p>
+              )}
+            </>
+          )}
+
+          {!loading && data && isHistory && (
+            <>
+              <p className="text-sm text-muted mb-3">
+                {data.invoice_code} — {data.supplier_name}<br />
+                Total tagihan: <b>{formatRupiah(data.amount)}</b> • Sudah dibayar: <b className="text-positive">{formatRupiah(data.paid_amount)}</b>
+              </p>
+              {data.payments && data.payments.length > 0 ? (
+                <div className="table-container">
+                  <table>
+                    <thead>
+                      <tr><th>Tanggal</th><th>Metode</th><th>Jumlah</th><th>Catatan</th></tr>
+                    </thead>
+                    <tbody>
+                      {data.payments.map((p) => (
+                        <tr key={p.id}>
+                          <td className="text-sm">{formatDate(p.payment_date)}</td>
+                          <td className="text-sm text-muted">{p.payment_method}</td>
+                          <td className="font-mono text-positive">{formatRupiah(p.amount)}</td>
+                          <td className="text-sm text-muted">{p.notes || "-"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <EmptyState icon={History} title="Belum ada pembayaran" description="Faktur ini belum pernah dibayar sebagian maupun lunas" />
+              )}
+            </>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-ghost" onClick={onClose}>Tutup</button>
+          {!loading && data && data.status !== "lunas" && (
+            <button className="btn btn-primary" onClick={onPay}>
+              <BadgeDollarSign size={14} /> Bayar
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 

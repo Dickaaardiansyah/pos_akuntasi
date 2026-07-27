@@ -5,6 +5,7 @@
 // ke kita).
 // ─────────────────────────────────────────────────────────────────────────────
 const payableModel = require("../models/payableModel");
+const purchaseModel = require("../models/purchaseModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const journalService = require("./journalService");
 
@@ -45,7 +46,17 @@ const payableService = {
     const payable = await payableModel.findById(id);
     if (!payable) throw new NotFoundError("Hutang tidak ditemukan");
     const payments = await payableModel.findPayments(id);
-    return { ...payable, payments };
+
+    // Kalau faktur ini berasal dari pembelian kredit di menu Pembelian,
+    // sertakan juga daftar barang (nama produk, qty, harga modal) supaya
+    // bisa dicek kesesuaiannya dengan barang yang diterima dari supplier.
+    // Mirror dari receivableService.getById().
+    let items = [];
+    if (payable.purchase_id) {
+      items = await purchaseModel.findItemsByPurchaseId(payable.purchase_id);
+    }
+
+    return { ...payable, payments, items };
   },
 
   async create(payload) {
