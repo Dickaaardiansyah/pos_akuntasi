@@ -16,7 +16,10 @@ app.use(
       "http://localhost:5173",
       "http://localhost:3000",
       "http://127.0.0.1:5173",
+      "https://kasircoba-xzc7-e7460cwc6-dickaaardiansyahs-projects.vercel.app",
+      "https://kasircoba-xzc7.vercel.app",
     ],
+    credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: ["Content-Type", "Authorization"],
   }),
@@ -56,7 +59,7 @@ initializeDatabase()
 ║        POS System Backend v2.0 (MySQL)       ║
 ║        Layered: Model → Service → Controller  ║
 ╠══════════════════════════════════════════════╣
-║  URL  : http://localhost:${PORT}                 ║
+║  PORT : ${PORT.toString().padEnd(36)}║
 ║  DB   : ${(process.env.DB_NAME || "pos_system").padEnd(36)}║
 ╚══════════════════════════════════════════════╝`);
     });

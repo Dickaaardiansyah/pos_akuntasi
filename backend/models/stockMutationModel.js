@@ -6,7 +6,7 @@
 // Model ini murni membaca & memfilter stock_history, lalu menerjemahkan
 // (type + reference) menjadi label "Jenis Mutasi" yang mudah dibaca.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne } = require("../config/database");
+const { query, queryOne, safeInt } = require("../config/database");
 
 // Menentukan jenis mutasi berdasarkan pola reference/notes yang sudah dipakai
 // konsisten oleh modul penjualan (TRX...), pembelian (PRC...), dan stock
@@ -88,8 +88,8 @@ const stockMutationModel = {
            sh.reference, sh.notes, sh.created_by AS user, sh.created_at
          ${baseSql}
          ORDER BY sh.created_at DESC, sh.id DESC
-         LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+         LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([totalRow, rows]) => ({
       total: Number(totalRow?.total || 0),

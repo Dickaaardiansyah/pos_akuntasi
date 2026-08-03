@@ -4,7 +4,13 @@
 // insidental (cash_movements). Query mentah saja; aturan bisnis (validasi,
 // perhitungan selisih, dsb.) hidup di services/cashRegisterService.js.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, execute } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  execute,
+  safeInt,
+} = require("../config/database");
 
 const cashRegisterModel = {
   // ─── Sesi kas (shift) ───────────────────────────────────────────────────
@@ -89,8 +95,8 @@ const cashRegisterModel = {
     return Promise.all([
       queryOne(`SELECT COUNT(*) AS total FROM cash_shifts ${where}`, params),
       query(
-        `SELECT * FROM cash_shifts ${where} ORDER BY opened_at DESC, id DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+        `SELECT * FROM cash_shifts ${where} ORDER BY opened_at DESC, id DESC LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([totalRow, rows]) => ({
       total: Number(totalRow?.total || 0),

@@ -3,7 +3,13 @@
 // MODEL LAYER — satu-satunya lapisan yang boleh menyentuh SQL untuk domain
 // "produk" & "kategori". Tidak ada logika bisnis di sini, murni akses data.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, execute } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  execute,
+  safeInt,
+} = require("../config/database");
 
 const productModel = {
   findAll({ categoryId, search, lowStockOnly } = {}) {
@@ -159,8 +165,8 @@ const productModel = {
     return query(
       `SELECT sh.*, p.name AS product_name
        FROM stock_history sh JOIN products p ON sh.product_id = p.id
-       WHERE sh.product_id = ? ORDER BY sh.created_at DESC LIMIT ?`,
-      [productId, limit],
+       WHERE sh.product_id = ? ORDER BY sh.created_at DESC LIMIT ${safeInt(limit, 50)}`,
+      [productId],
     );
   },
 

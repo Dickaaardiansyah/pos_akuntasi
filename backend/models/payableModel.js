@@ -10,6 +10,7 @@ const {
   insert,
   execute,
   transaction,
+  safeInt,
 } = require("../config/database");
 
 const payableModel = {
@@ -73,7 +74,10 @@ const payableModel = {
       query(`SELECT COUNT(*) AS total FROM payables p ${where}`, params).then(
         (r) => r[0]?.total || 0,
       ),
-      query(`${listSql} LIMIT ? OFFSET ?`, [...params, limit, offset]),
+      query(
+        `${listSql} LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
+      ),
     ]).then(([total, rows]) => ({ total, rows }));
   },
 

@@ -3,7 +3,13 @@
 // MODEL LAYER — modul Pelanggan: query mentah saja, aturan bisnis (validasi,
 // dsb.) hidup di services/customerService.js.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, execute } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  execute,
+  safeInt,
+} = require("../config/database");
 
 const customerModel = {
   findAll({ search, limit, offset } = {}) {
@@ -18,8 +24,8 @@ const customerModel = {
       return Promise.all([
         queryOne(`SELECT COUNT(*) AS total FROM customers ${where}`, params),
         query(
-          `SELECT * FROM customers ${where} ORDER BY name ASC LIMIT ? OFFSET ?`,
-          [...params, Number(limit), Number(offset) || 0],
+          `SELECT * FROM customers ${where} ORDER BY name ASC LIMIT ${safeInt(limit, 20)} OFFSET ${safeInt(offset, 0)}`,
+          params,
         ),
       ]).then(([totalRow, rows]) => ({
         total: Number(totalRow?.total || 0),

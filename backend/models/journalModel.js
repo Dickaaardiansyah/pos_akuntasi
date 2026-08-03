@@ -11,6 +11,7 @@ const {
   insert,
   execute,
   transaction,
+  safeInt,
 } = require("../config/database");
 
 const journalModel = {
@@ -178,8 +179,8 @@ const journalModel = {
         params,
       ),
       query(
-        `SELECT * FROM journal_entries ${where} ORDER BY entry_date DESC, id DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+        `SELECT * FROM journal_entries ${where} ORDER BY entry_date DESC, id DESC LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([totalRow, rows]) => ({
       total: Number(totalRow?.total || 0),

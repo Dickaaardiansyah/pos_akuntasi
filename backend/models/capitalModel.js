@@ -5,7 +5,7 @@
 // (validasi Modal Awal hanya boleh satu, posting jurnal otomatis) hidup di
 // services/capitalService.js.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert } = require("../config/database");
+const { query, queryOne, insert, safeInt } = require("../config/database");
 
 const capitalModel = {
   create({
@@ -70,8 +70,8 @@ const capitalModel = {
       query(
         `SELECT * FROM capital_transactions ${where}
          ORDER BY is_initial DESC, transaction_date DESC, id DESC
-         LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+         LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([totalRow, rows]) => ({
       total: Number(totalRow?.total || 0),

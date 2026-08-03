@@ -8,6 +8,7 @@ const {
   insert,
   execute,
   transaction,
+  safeInt,
 } = require("../config/database");
 
 function round2(n) {
@@ -285,8 +286,8 @@ const purchaseModel = {
          FROM purchases p
          LEFT JOIN suppliers s ON p.supplier_id = s.id
          LEFT JOIN payables pay ON pay.purchase_id = p.id
-         ${where} ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+         ${where} ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ${safeInt(limit, 20)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([total, rows]) => ({ total, rows }));
   },
@@ -344,8 +345,8 @@ const purchaseModel = {
               COUNT(DISTINCT pi.purchase_id) AS purchase_count
        FROM purchase_items pi JOIN purchases p ON pi.purchase_id = p.id
        WHERE p.purchase_date BETWEEN ? AND ? AND p.status = 'confirmed'
-       GROUP BY pi.product_id ORDER BY total_qty DESC LIMIT ?`,
-      [startDate, endDate, limit],
+       GROUP BY pi.product_id ORDER BY total_qty DESC LIMIT ${safeInt(limit, 20)}`,
+      [startDate, endDate],
     );
   },
 
@@ -440,8 +441,7 @@ const purchaseModel = {
   dashboardRecent(limit = 5) {
     return query(
       `SELECT p.*, s.name AS supplier_ref FROM purchases p LEFT JOIN suppliers s ON p.supplier_id=s.id
-       WHERE p.status='confirmed' ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ?`,
-      [limit],
+       WHERE p.status='confirmed' ORDER BY p.purchase_date DESC, p.created_at DESC LIMIT ${safeInt(limit, 5)}`,
     );
   },
   dashboardTopProductsThisMonth(limit = 5) {
@@ -449,8 +449,7 @@ const purchaseModel = {
       `SELECT pi.product_name, SUM(pi.quantity) AS qty
        FROM purchase_items pi JOIN purchases p ON pi.purchase_id=p.id
        WHERE YEAR(p.purchase_date)=YEAR(CURDATE()) AND MONTH(p.purchase_date)=MONTH(CURDATE()) AND p.status='confirmed'
-       GROUP BY pi.product_id ORDER BY qty DESC LIMIT ?`,
-      [limit],
+       GROUP BY pi.product_id ORDER BY qty DESC LIMIT ${safeInt(limit, 5)}`,
     );
   },
 

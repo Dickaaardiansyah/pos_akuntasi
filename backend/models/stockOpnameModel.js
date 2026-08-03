@@ -5,7 +5,7 @@
 // menerapkan penyesuaian stok (adjustment) & mencatatnya ke stock_history
 // dalam satu transaksi database.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, transaction } = require("../config/database");
+const { query, queryOne, transaction, safeInt } = require("../config/database");
 
 const stockOpnameModel = {
   /**
@@ -184,8 +184,8 @@ const stockOpnameModel = {
         params,
       ),
       query(
-        `SELECT * FROM stock_opname_sessions ${where} ORDER BY opname_date DESC, created_at DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+        `SELECT * FROM stock_opname_sessions ${where} ORDER BY opname_date DESC, created_at DESC LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([totalRow, rows]) => ({
       total: Number(totalRow?.total || 0),

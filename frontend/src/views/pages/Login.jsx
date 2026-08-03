@@ -10,7 +10,7 @@ export default function Login() {
       <div className="login-card fade-in">
         <div className="login-logo">
           <div className="logo-icon"><Store size={26} /></div>
-          <div className="login-title">POS System</div>
+          <div className="login-title">Kasirqu</div>
           <div className="login-subtitle">Masuk untuk melanjutkan</div>
         </div>
 

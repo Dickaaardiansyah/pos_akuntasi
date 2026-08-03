@@ -4,7 +4,7 @@
 // Menyimpan snapshot cost_price di setiap item agar laporan Laba Rugi (HPP)
 // tetap akurat walau harga modal produk berubah di kemudian hari.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, transaction } = require("../config/database");
+const { query, queryOne, transaction, safeInt } = require("../config/database");
 
 // Menentukan harga satuan yang benar-benar dipakai untuk suatu item: OTOMATIS
 // berdasarkan jumlah beli dibanding min_qty_wholesale produk — bukan lagi
@@ -260,8 +260,8 @@ const transactionModel = {
         totalRevenue: Number(r[0]?.total_revenue || 0),
       })),
       query(
-        `SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset],
+        `SELECT * FROM transactions t ${where} ORDER BY t.created_at DESC LIMIT ${safeInt(limit, 50)} OFFSET ${safeInt(offset, 0)}`,
+        params,
       ),
     ]).then(([{ total, totalRevenue }, rows]) => ({
       total,
@@ -314,8 +314,8 @@ const transactionModel = {
        LEFT JOIN categories c ON p.category_id = c.id
        JOIN transactions t ON ti.transaction_id = t.id
        WHERE DATE(t.created_at) BETWEEN ? AND ? AND t.status = 'completed'
-       GROUP BY p.id ORDER BY total_revenue DESC LIMIT ?`,
-      [startDate, endDate, limit],
+       GROUP BY p.id ORDER BY total_revenue DESC LIMIT ${safeInt(limit, 20)}`,
+      [startDate, endDate],
     );
   },
 
