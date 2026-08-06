@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const productModel = require("../models/productModel");
 const unitModel = require("../models/unitModel");
+const variantModel = require("../models/variantModel");
 
 class ValidationError extends Error {
   constructor(message) {
@@ -108,18 +109,129 @@ async function saveAdditionalUnits(productId, additionalUnits) {
   }
 }
 
+/**
+ * Samakan selection_type dengan data opsi:
+ * - payload.selection_type eksplisit menang
+ * - kalau ada additional_units → 'unit'
+ * - kalau tidak dan bukan variant → 'none'
+ */
+async function syncSelectionType(productId, payload) {
+  const { execute } = require("../config/database");
+  let type = payload.selection_type;
+  if (!type || !["none", "variant", "unit"].includes(type)) {
+    const units = await unitModel.findByProductId(productId);
+    const variants = await variantModel.findByProductId(productId);
+    if (units && units.length > 0) type = "unit";
+    else if (variants && variants.length > 0) type = "variant";
+    else type = "none";
+  }
+  try {
+    await execute("UPDATE products SET selection_type = ? WHERE id = ?", [
+      type,
+      productId,
+    ]);
+  } catch (e) {
+    if (!/Unknown column/i.test(e.message || "")) throw e;
+  }
+}
+
+/**
+ * Simpan ulang daftar varian produk (replace-all).
+ * Baris kosong diabaikan. selection_type diset lewat syncSelectionType.
+ */
+async function saveVariants(productId, variants) {
+  await variantModel.deleteByProductId(productId);
+  if (!Array.isArray(variants)) return;
+  for (const row of variants) {
+    const name = (row.name || "").trim();
+    const price = Number(row.price);
+    if (!name || !price || price <= 0) continue;
+
+    let priceWholesale =
+      row.price_wholesale === "" ||
+      row.price_wholesale === null ||
+      row.price_wholesale === undefined
+        ? null
+        : Number(row.price_wholesale);
+    let minQtyWholesale =
+      row.min_qty_wholesale === "" ||
+      row.min_qty_wholesale === null ||
+      row.min_qty_wholesale === undefined
+        ? null
+        : Number(row.min_qty_wholesale);
+    if (priceWholesale && priceWholesale > 0) {
+      if (!minQtyWholesale || minQtyWholesale < 2) {
+        throw new ValidationError(
+          `Isi jumlah beli minimum grosir untuk varian "${name}" (minimal 2)`,
+        );
+      }
+    } else {
+      priceWholesale = null;
+      minQtyWholesale = null;
+    }
+
+    const barcode = (row.barcode || "").trim() || null;
+    if (barcode) {
+      const exists = await variantModel.existsByBarcode(barcode);
+      if (exists) {
+        throw new ValidationError(
+          `Barcode varian "${barcode}" sudah digunakan`,
+        );
+      }
+    }
+
+    await variantModel.insertVariant({
+      productId,
+      name,
+      price,
+      priceWholesale,
+      minQtyWholesale,
+      barcode,
+      sku: (row.sku || "").trim() || null,
+    });
+  }
+}
+
 const productService = {
-  listProducts({ category, search, low_stock }) {
-    return productModel.findAll({
+  async listProducts({ category, search, low_stock }) {
+    const products = await productModel.findAll({
       categoryId: category,
       search,
       lowStockOnly: low_stock === "true",
     });
+    // Lampirkan satuan tambahan supaya kasir tahu produk mana yang
+    // perlu dropdown/popup satuan tanpa request per-item.
+    if (!products.length) return products;
+    await Promise.all(
+      products.map(async (p) => {
+        p.additional_units = await unitModel.findByProductId(p.id);
+        p.variants = await variantModel.findByProductId(p.id);
+        // Auto: punya satuan tambahan → treat sebagai selection unit
+        // (tetap hormati nilai eksplisit 'variant').
+        if (
+          (!p.selection_type || p.selection_type === "none") &&
+          p.additional_units &&
+          p.additional_units.length > 0
+        ) {
+          p.selection_type = "unit";
+        }
+      }),
+    );
+    return products;
   },
 
   async getByBarcode(barcode) {
     const product = await productModel.findByBarcode(barcode);
     if (!product) throw new NotFoundError("Produk tidak ditemukan");
+    product.additional_units = await unitModel.findByProductId(product.id);
+    product.variants = await variantModel.findByProductId(product.id);
+    if (
+      (!product.selection_type || product.selection_type === "none") &&
+      product.additional_units &&
+      product.additional_units.length > 0
+    ) {
+      product.selection_type = "unit";
+    }
     return product;
   },
 
@@ -127,6 +239,12 @@ const productService = {
     const product = await productModel.findById(id);
     if (!product) throw new NotFoundError("Produk tidak ditemukan");
     product.additional_units = await unitModel.findByProductId(id);
+    try {
+      const variantModel = require("../models/variantModel");
+      product.variants = await variantModel.findByProductId(id);
+    } catch {
+      product.variants = [];
+    }
     return product;
   },
 
@@ -171,6 +289,8 @@ const productService = {
       });
     }
     await saveAdditionalUnits(result.insertId, payload.additional_units);
+    await saveVariants(result.insertId, payload.variants);
+    await syncSelectionType(result.insertId, payload);
     return productModel.findByIdRaw(result.insertId);
   },
 
@@ -204,6 +324,8 @@ const productService = {
       isActive: payload.is_active,
     });
     await saveAdditionalUnits(id, payload.additional_units);
+    await saveVariants(id, payload.variants);
+    await syncSelectionType(id, payload);
     return productModel.findByIdRaw(id);
   },
 

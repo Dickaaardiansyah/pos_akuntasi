@@ -15,7 +15,7 @@ import {
   QUICK_RANGE_OPTIONS, PROFIT_SORT_OPTIONS, CUSTOMER_SORT_OPTIONS,
 } from "../../presenters/useReportsPresenter";
 import { PageLoader, StatCard, SectionHeader, EmptyState, Badge } from "../components/UI";
-import { formatRupiah, formatDate, formatChartPeriod, formatNumber } from "../../utils/format";
+import { formatRupiah, formatDate, formatChartPeriod, formatNumber, formatQty } from "../../utils/format";
 import { printTabularReport, exportTabularReportExcel } from "../../utils/printLaporan";
 
 const REPORT_ICONS = {
@@ -192,7 +192,7 @@ function buildExportPayload(r) {
       columns: [
         { key: "name", label: "Produk" }, { key: "total_qty", label: "Qty" }, { key: "total_revenue", label: "Pendapatan" },
       ],
-      rows: (r.sortedSalesTopProducts || []).map((p) => ({ name: p.name, total_qty: p.total_qty, total_revenue: formatRupiah(p.total_revenue) })),
+      rows: (r.sortedSalesTopProducts || []).map((p) => ({ name: p.name, total_qty: formatQty(p.total_qty), total_revenue: formatRupiah(p.total_revenue) })),
       summary: [
         { label: "Total Pendapatan", value: formatRupiah(s.total_revenue || 0) },
         { label: "Total Transaksi", value: s.total_transactions || 0 },
@@ -213,7 +213,7 @@ function buildExportPayload(r) {
         { key: "total_cogs", label: "HPP" }, { key: "total_profit", label: "Laba" },
       ],
       rows: (r.sortedCustomers || []).map((c) => ({
-        customer_name: c.customer_name, transaction_count: c.transaction_count, total_qty: c.total_qty,
+        customer_name: c.customer_name, transaction_count: c.transaction_count, total_qty: formatQty(c.total_qty),
         total_revenue: formatRupiah(c.total_revenue), total_cogs: formatRupiah(c.total_cogs),
         total_profit: formatRupiah(c.total_profit),
       })),
@@ -238,7 +238,7 @@ function buildExportPayload(r) {
         { key: "total_profit", label: "Laba" }, { key: "margin_percent", label: "Margin" },
       ],
       rows: (r.sortedProfitProducts || []).map((p) => ({
-        name: p.name, total_qty: p.total_qty,
+        name: p.name, total_qty: formatQty(p.total_qty),
         total_revenue: formatRupiah(p.total_revenue), total_cogs: formatRupiah(p.total_cogs),
         total_profit: formatRupiah(p.total_profit), margin_percent: `${p.margin_percent.toFixed(1)}%`,
       })),
@@ -259,10 +259,10 @@ function buildExportPayload(r) {
       columns: [
         { key: "product_name", label: "Produk" }, { key: "total_qty", label: "Qty" }, { key: "total_cost", label: "Biaya" },
       ],
-      rows: (r.sortedPurchaseTopProducts || []).map((p) => ({ product_name: p.product_name, total_qty: p.total_qty, total_cost: formatRupiah(p.total_cost) })),
+      rows: (r.sortedPurchaseTopProducts || []).map((p) => ({ product_name: p.product_name, total_qty: formatQty(p.total_qty), total_cost: formatRupiah(p.total_cost) })),
       summary: [
         { label: "Total Pembelian", value: s.total_purchases || 0 },
-        { label: "Total Qty Masuk", value: s.total_qty || 0 },
+        { label: "Total Qty Masuk", value: formatQty(s.total_qty || 0) },
         { label: "Total Biaya", value: formatRupiah(s.total_cost || 0) },
         { label: "Total Supplier", value: s.total_suppliers || 0 },
       ],
@@ -287,7 +287,7 @@ function buildExportPayload(r) {
         { label: "Total Batch Terlacak", value: s.total_batches || 0 },
         { label: "Sudah Kadaluarsa", value: s.total_expired || 0 },
         { label: "Akan Kadaluarsa", value: s.total_soon || 0 },
-        { label: "Qty Kadaluarsa", value: s.total_qty_expired || 0 },
+        { label: "Qty Kadaluarsa", value: formatQty(s.total_qty_expired || 0) },
       ],
     };
   }
@@ -343,7 +343,7 @@ function PenjualanContent({ r }) {
               <thead><tr><th>Produk</th><th>Qty</th><th>Pendapatan</th></tr></thead>
               <tbody>
                 {r.sortedSalesTopProducts.map((p, i) => (
-                  <tr key={i}><td>{p.name}</td><td>{p.total_qty}</td><td className="font-mono">{formatRupiah(p.total_revenue)}</td></tr>
+                  <tr key={i}><td>{p.name}</td><td>{formatQty(p.total_qty)}</td><td className="font-mono">{formatRupiah(p.total_revenue)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -356,7 +356,7 @@ function PenjualanContent({ r }) {
               <thead><tr><th>Kategori</th><th>Qty</th><th>Pendapatan</th></tr></thead>
               <tbody>
                 {rep.categoryRevenue.map((c, i) => (
-                  <tr key={i}><td>{c.category}</td><td>{c.qty}</td><td className="font-mono">{formatRupiah(c.revenue)}</td></tr>
+                  <tr key={i}><td>{c.category}</td><td>{formatQty(c.qty)}</td><td className="font-mono">{formatRupiah(c.revenue)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -413,7 +413,7 @@ function PenjualanPelangganContent({ r }) {
                   <tr key={c.customer_id ?? "umum"}>
                     <td>{c.customer_name}{!c.customer_id && <span style={{ marginLeft: 6 }}><Badge variant="blue">Umum</Badge></span>}</td>
                     <td>{c.transaction_count}</td>
-                    <td>{c.total_qty}</td>
+                    <td>{formatQty(c.total_qty)}</td>
                     <td className="font-mono">{formatRupiah(c.total_revenue)}</td>
                     <td className="font-mono text-muted">{formatRupiah(c.total_cogs)}</td>
                     <td className={`font-mono ${c.total_profit < 0 ? "text-danger" : "text-success"}`}>{formatRupiah(c.total_profit)}</td>
@@ -479,7 +479,7 @@ function LabaProdukContent({ r }) {
                   <tr key={p.product_id}>
                     <td>{p.name}</td>
                     <td className="text-sm text-muted">{p.category}</td>
-                    <td>{p.total_qty}</td>
+                    <td>{formatQty(p.total_qty)}</td>
                     <td className="font-mono">{formatRupiah(p.total_revenue)}</td>
                     <td className="font-mono text-muted">{formatRupiah(p.total_cogs)}</td>
                     <td className={`font-mono ${p.total_profit < 0 ? "text-danger" : "text-success"}`}>{formatRupiah(p.total_profit)}</td>
@@ -507,7 +507,7 @@ function BarangMasukContent({ r }) {
     <>
       <div className="stats-grid">
         <StatCard icon={ShoppingBag} tone="blue" label="Total Pembelian" value={s.total_purchases || 0} />
-        <StatCard icon={Truck} tone="green" label="Total Qty Masuk" value={s.total_qty || 0} />
+        <StatCard icon={Truck} tone="green" label="Total Qty Masuk" value={formatQty(s.total_qty || 0)} />
         <StatCard icon={TrendingUp} tone="orange" label="Total Biaya" value={formatRupiah(s.total_cost || 0)} />
         <StatCard icon={Users} tone="purple" label="Total Supplier" value={s.total_suppliers || 0} />
       </div>
@@ -538,7 +538,7 @@ function BarangMasukContent({ r }) {
               <thead><tr><th>Produk</th><th>Qty</th><th>Biaya</th></tr></thead>
               <tbody>
                 {r.sortedPurchaseTopProducts.map((p, i) => (
-                  <tr key={i}><td>{p.product_name}</td><td>{p.total_qty}</td><td className="font-mono">{formatRupiah(p.total_cost)}</td></tr>
+                  <tr key={i}><td>{p.product_name}</td><td>{formatQty(p.total_qty)}</td><td className="font-mono">{formatRupiah(p.total_cost)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -551,7 +551,7 @@ function BarangMasukContent({ r }) {
               <thead><tr><th>Supplier</th><th>Qty</th><th>Biaya</th></tr></thead>
               <tbody>
                 {(rep.perSupplier || []).map((c, i) => (
-                  <tr key={i}><td>{c.supplier}</td><td>{c.total_qty}</td><td className="font-mono">{formatRupiah(c.total_cost)}</td></tr>
+                  <tr key={i}><td>{c.supplier}</td><td>{formatQty(c.total_qty)}</td><td className="font-mono">{formatRupiah(c.total_cost)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -580,7 +580,7 @@ function BarangExpiredContent({ r }) {
         <StatCard icon={PackageX} tone="blue" label="Total Batch Terlacak" value={s.total_batches || 0} />
         <StatCard icon={AlertTriangle} tone="red" label="Sudah Kadaluarsa" value={s.total_expired || 0} />
         <StatCard icon={AlertTriangle} tone="orange" label={`Akan Kadaluarsa (≤${rep.thresholdDays} hari)`} value={s.total_soon || 0} />
-        <StatCard icon={CheckCircle2} tone="green" label="Qty Kadaluarsa" value={s.total_qty_expired || 0} />
+        <StatCard icon={CheckCircle2} tone="green" label="Qty Kadaluarsa" value={formatQty(s.total_qty_expired || 0)} />
       </div>
 
       <div className="card">

@@ -4,7 +4,7 @@
 // ke PDF (cetak lewat browser, gaya sama dengan printLaporan.js/printLabaRugi.js)
 // dan ke Excel (.xlsx, multi-sheet via SheetJS).
 // ─────────────────────────────────────────────────────────────────────────────
-import { formatRupiah, formatDateTime } from "./format";
+import { formatRupiah, formatDateTime, formatQty } from "./format";
 
 function meta(storeSettings, periodLabel) {
   return {
@@ -82,7 +82,7 @@ export function printDashboardReport({
   const topProductRows = (periodSummary?.topProducts || [])
     .map(
       (p) =>
-        `<tr><td>${p.name}</td><td>${p.category || "-"}</td><td>${p.qty}</td><td>${formatRupiah(p.revenue)}</td></tr>`,
+        `<tr><td>${p.name}</td><td>${p.category || "-"}</td><td>${formatQty(p.qty)}</td><td>${formatRupiah(p.revenue)}</td></tr>`,
     )
     .join("");
 
@@ -194,7 +194,7 @@ export async function exportDashboardExcel({
     ...(periodSummary?.topProducts || []).map((p) => [
       p.name,
       p.category || "-",
-      p.qty,
+      Number(p.qty) || 0,
       p.revenue,
     ]),
   ];

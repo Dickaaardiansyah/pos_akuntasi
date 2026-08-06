@@ -6,7 +6,8 @@ import { useShift } from "../../context/ShiftContext";
 import { SearchInput, EmptyState, PageLoader } from "../components/UI";
 import { OpenShiftModal } from "../components/ShiftModals";
 import NoShiftScreen from "../components/NoShiftScreen";
-import { formatRupiah } from "../../utils/format";
+import ProductOptionsModal from "../components/ProductOptionsModal";
+import { formatRupiah, formatQty } from "../../utils/format";
 
 export default function Cashier() {
   const { shift, loading: shiftLoading, opening, openShift } = useShift();
@@ -33,7 +34,7 @@ function CashierPOS() {
   const p = useCashierPresenter();
   const [showMobileCart, setShowMobileCart] = useState(false);
 
-  const cartTotalQty = p.cart.reduce((sum, item) => sum + item.qty, 0);
+  const cartTotalQty = p.cart.reduce((sum, item) => sum + Number(item.qty), 0);
 
   return (
     <div className="pos-layout">
@@ -68,8 +69,8 @@ function CashierPOS() {
             {p.filteredProducts.map((product) => (
               <div
                 key={product.id}
-                className={`product-card ${product.stock <= 0 ? "out-of-stock" : ""}`}
-                onClick={() => p.addToCart(product)}
+                className={`product-card ${Number(product.stock) <= 0 ? "out-of-stock" : ""}`}
+                onClick={() => p.handleProductPick(product)}
               >
                 <div className="product-category">{product.category_name || "Lainnya"}</div>
                 <div className="product-name">{product.name}</div>
@@ -79,7 +80,7 @@ function CashierPOS() {
                     Grosir: {formatRupiah(product.price_wholesale)} (beli ≥ {product.min_qty_wholesale} {product.unit})
                   </div>
                 )}
-                <div className="product-stock">Stok: {product.stock} {product.unit}</div>
+                <div className="product-stock">Stok: {formatQty(product.stock)} {product.unit}{(product.selection_type === "unit" || (product.additional_units && product.additional_units.length > 0)) ? " · multi satuan" : ""}</div>
               </div>
             ))}
           </div>
@@ -114,29 +115,50 @@ function CashierPOS() {
           </div>
         ) : (
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {p.cart.map((item) => (
-              <div key={item.id} className="cart-item">
-                <div style={{ flex: 1 }}>
-                  <div className="cart-item-name">{item.name}</div>
-                  <div className="cart-item-price">{formatRupiah(item.price)} x {item.qty}</div>
-                  {Number(item.price_wholesale) > 0 && (
-                    item.priceType === "wholesale" ? (
-                      <div className="cart-item-wholesale-badge cart-item-wholesale-badge--active">
-                        Grosir aktif
-                      </div>
-                    ) : (
-                      <div className="cart-item-wholesale-badge">
-                        Grosir otomatis mulai {item.min_qty_wholesale} {item.unit}
-                      </div>
-                    )
+            {p.cart.map((item) => {
+              const factor = Number(item.option?.conversionQty) || 1;
+              const qtyBase = Math.round(Number(item.qty) * factor * 1000) / 1000;
+              const showBaseHint = factor !== 1;
+              return (
+              <div key={item.lineKey} className="cart-item">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="cart-item-name">
+                    {item.name}
+                    {item.optionLabel ? (
+                      <span className="cart-item-option"> ({item.optionLabel})</span>
+                    ) : null}
+                  </div>
+                  <div className="cart-item-price">
+                    {formatRupiah(item.price)} × {formatQty(item.qty)} {item.unitLabel || item.unit}
+                  </div>
+                  {showBaseHint && (
+                    <div className="text-xs text-muted">≈ {formatQty(qtyBase)} {item.unit}</div>
                   )}
+                  {item.priceType === "wholesale" ? (
+                    <div className="cart-item-wholesale-badge cart-item-wholesale-badge--active">
+                      Grosir aktif
+                    </div>
+                  ) : Number(item.price_wholesale) > 0 ? (
+                    <div className="cart-item-wholesale-badge">
+                      Grosir otomatis mulai {item.min_qty_wholesale} {item.unit}
+                    </div>
+                  ) : null}
                 </div>
-                <button className="cart-qty-btn" onClick={() => p.changeQty(item.id, -1)}><Minus size={12} /></button>
-                <span className="cart-qty">{item.qty}</span>
-                <button className="cart-qty-btn" onClick={() => p.changeQty(item.id, 1)}><Plus size={12} /></button>
-                <button className="btn btn-ghost btn-icon btn-sm" onClick={() => p.removeFromCart(item.id)}><X size={14} /></button>
+                <button className="cart-qty-btn" onClick={() => p.changeQty(item.lineKey, -1)}><Minus size={12} /></button>
+                <input
+                  className="cart-qty-input"
+                  type="number"
+                  min="0.001"
+                  step="any"
+                  value={item.qty}
+                  onChange={(e) => p.setQtyExact(item.lineKey, e.target.value)}
+                  title="Jumlah (boleh desimal)"
+                />
+                <button className="cart-qty-btn" onClick={() => p.changeQty(item.lineKey, 1)}><Plus size={12} /></button>
+                <button className="btn btn-ghost btn-icon btn-sm" onClick={() => p.removeFromCart(item.lineKey)}><X size={14} /></button>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -275,6 +297,15 @@ function CashierPOS() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Modal pilih satuan / varian ───────────────────────────── */}
+      {p.optionProduct && (
+        <ProductOptionsModal
+          product={p.optionProduct}
+          onSelect={p.onOptionSelect}
+          onClose={() => p.setOptionProduct(null)}
+        />
       )}
 
       {/* ── Modal Struk Berhasil ─────────────────────────────────────── */}

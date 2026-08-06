@@ -9,7 +9,7 @@ import {
   availableYears,
 } from "../../presenters/useDashboardPresenter";
 import { StatCard, PageLoader, SectionHeader } from "../components/UI";
-import { formatRupiah } from "../../utils/format";
+import { formatRupiah, formatQty } from "../../utils/format";
 import { printDashboardReport, exportDashboardExcel } from "../../utils/exportDashboard";
 import { useAuth } from "../../context/AuthContext";
 import { useShift } from "../../context/ShiftContext";
@@ -339,7 +339,7 @@ export default function Dashboard() {
                           <div className="dashboard-rank-item__title">{p.name}</div>
                           <div className="dashboard-rank-item__value">{formatRupiah(p.revenue)}</div>
                         </div>
-                        <div className="dashboard-rank-item__subtitle">{p.category} · {p.qty} unit terjual</div>
+                        <div className="dashboard-rank-item__subtitle">{p.category} · {formatQty(p.qty)} unit terjual</div>
                         <RankBar value={p.revenue} max={maxRevenue} />
                       </div>
                     </div>

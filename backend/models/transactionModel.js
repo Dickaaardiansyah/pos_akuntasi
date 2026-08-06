@@ -13,13 +13,101 @@ const { query, queryOne, transaction, safeInt } = require("../config/database");
 // produk tidak punya harga grosir atau jumlah belum cukup, tetap pakai
 // harga eceran. price_type yang DICATAT mengikuti harga yang benar-benar
 // dipakai, supaya laporan tetap akurat.
-function resolveItemPrice(product, quantity) {
+/**
+ * Harga satuan untuk 1 baris item keranjang.
+ * - option null/base → harga produk (ecer/grosir berdasarkan qty dalam satuan dasar)
+ * - option unit dengan price → harga per satuan itu
+ * - option unit tanpa price → price dasar × conversion
+ * - option variant → harga varian
+ *
+ * Grosir dinilai terhadap qty "efektif":
+ *   - unit tambahan: quantity (jumlah karung / ¼ kg)
+ *   - satuan dasar: quantity (= qty_in_base)
+ * min_qty_wholesale pada product_units / variants / products.
+ */
+function resolveItemPrice(product, quantity, option = null) {
+  const qty = Number(quantity) || 0;
+
+  if (option && option.type === "variant") {
+    const retail = parseFloat(option.price);
+    const wholesale = parseFloat(option.priceWholesale);
+    const minQty = parseInt(option.minQtyWholesale, 10);
+    if (wholesale > 0 && minQty > 0 && qty >= minQty) {
+      return { unitPrice: wholesale, priceType: "wholesale" };
+    }
+    return { unitPrice: retail, priceType: "retail" };
+  }
+
+  if (option && option.type === "unit" && !option.isBase) {
+    const factor = Number(option.conversionQty) || 1;
+    let retail = parseFloat(option.price);
+    if (!retail || retail <= 0) {
+      retail = parseFloat(product.price) * factor;
+    }
+    let wholesale = parseFloat(option.priceWholesale);
+    const minQty = parseInt(option.minQtyWholesale, 10);
+    if (wholesale > 0 && minQty > 0 && qty >= minQty) {
+      return { unitPrice: wholesale, priceType: "wholesale" };
+    }
+    // Fallback grosir dari harga dasar × factor jika unit tidak punya harga grosir sendiri
+    if ((!wholesale || wholesale <= 0) && product.price_wholesale) {
+      const baseMin = parseInt(product.min_qty_wholesale, 10);
+      const qtyInBase = qty * factor;
+      if (baseMin > 0 && qtyInBase >= baseMin) {
+        return {
+          unitPrice: parseFloat(product.price_wholesale) * factor,
+          priceType: "wholesale",
+        };
+      }
+    }
+    return { unitPrice: retail, priceType: "retail" };
+  }
+
+  // Satuan dasar / tanpa opsi
   const wholesale = parseFloat(product.price_wholesale);
   const minQty = parseInt(product.min_qty_wholesale, 10);
-  if (wholesale > 0 && minQty > 0 && Number(quantity) >= minQty) {
+  if (wholesale > 0 && minQty > 0 && qty >= minQty) {
     return { unitPrice: wholesale, priceType: "wholesale" };
   }
   return { unitPrice: parseFloat(product.price), priceType: "retail" };
+}
+
+/** Normalisasi opsi dari payload checkout (frontend). */
+function normalizeOption(raw) {
+  if (!raw || raw.type === "none" || !raw.type) {
+    return {
+      type: "none",
+      id: null,
+      label: null,
+      conversionQty: 1,
+      isBase: true,
+      price: null,
+      priceWholesale: null,
+      minQtyWholesale: null,
+    };
+  }
+  return {
+    type: raw.type, // 'unit' | 'variant'
+    id: raw.id != null ? Number(raw.id) : null,
+    label: raw.label || null,
+    conversionQty: Number(raw.conversion_qty ?? raw.conversionQty) || 1,
+    isBase:
+      !!raw.isBase ||
+      (raw.type === "unit" && (raw.id == null || raw.id === "")),
+    price: raw.price != null ? Number(raw.price) : null,
+    priceWholesale:
+      raw.price_wholesale != null
+        ? Number(raw.price_wholesale)
+        : raw.priceWholesale != null
+          ? Number(raw.priceWholesale)
+          : null,
+    minQtyWholesale:
+      raw.min_qty_wholesale != null
+        ? Number(raw.min_qty_wholesale)
+        : raw.minQtyWholesale != null
+          ? Number(raw.minQtyWholesale)
+          : null,
+  };
 }
 
 const transactionModel = {
@@ -43,29 +131,67 @@ const transactionModel = {
   }) {
     return transaction(async (conn) => {
       const productCache = {};
-      for (const item of items) {
-        const [rows] = await conn.execute(
-          "SELECT * FROM products WHERE id = ? AND is_active = 1 FOR UPDATE",
-          [item.product_id],
+      // Siapkan opsi + qty_in_base per baris (boleh desimal)
+      const prepared = items.map((item) => {
+        const quantity = Number(item.quantity);
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          throw new Error("Jumlah item tidak valid");
+        }
+        const option = normalizeOption(
+          item.option || {
+            type: item.option_type,
+            id: item.option_id,
+            label: item.option_label,
+            conversion_qty: item.conversion_qty,
+            price: item.option_price,
+            price_wholesale: item.option_price_wholesale,
+            min_qty_wholesale: item.option_min_qty_wholesale,
+          },
         );
-        const product = rows[0];
-        if (!product)
-          throw new Error(`Produk ID ${item.product_id} tidak ditemukan`);
-        if (product.stock < item.quantity) {
+        const factor = Number(option.conversionQty) || 1;
+        if (factor <= 0) throw new Error("Faktor konversi satuan tidak valid");
+        const qtyInBase = Math.round(quantity * factor * 1000) / 1000; // 3 desimal
+        return { item, quantity, option, qtyInBase };
+      });
+
+      for (const row of prepared) {
+        const pid = row.item.product_id;
+        if (!productCache[pid]) {
+          const [rows] = await conn.execute(
+            "SELECT * FROM products WHERE id = ? AND is_active = 1 FOR UPDATE",
+            [pid],
+          );
+          const product = rows[0];
+          if (!product) throw new Error(`Produk ID ${pid} tidak ditemukan`);
+          productCache[pid] = product;
+        }
+      }
+
+      // Agregasi kebutuhan stok per produk (beberapa baris bisa produk sama, satuan beda)
+      const needByProduct = {};
+      for (const row of prepared) {
+        const pid = row.item.product_id;
+        needByProduct[pid] = (needByProduct[pid] || 0) + row.qtyInBase;
+      }
+      for (const [pid, need] of Object.entries(needByProduct)) {
+        const product = productCache[pid];
+        const stock = Number(product.stock);
+        if (stock < need - 0.0005) {
           throw new Error(
-            `Stok ${product.name} tidak mencukupi. Tersedia: ${product.stock}`,
+            `Stok ${product.name} tidak mencukupi. Butuh ${need} ${product.unit || ""}, tersedia: ${stock}`,
           );
         }
-        productCache[item.product_id] = product;
       }
 
       let totalAmount = 0;
-      for (const item of items) {
+      for (const row of prepared) {
+        const product = productCache[row.item.product_id];
         const { unitPrice } = resolveItemPrice(
-          productCache[item.product_id],
-          item.quantity,
+          product,
+          row.quantity,
+          row.option,
         );
-        totalAmount += unitPrice * item.quantity;
+        totalAmount += unitPrice * row.quantity;
       }
 
       const discount = parseFloat(discountAmount) || 0;
@@ -109,28 +235,51 @@ const transactionModel = {
       const transactionId = txResult.insertId;
       const insertedItems = [];
 
-      for (const item of items) {
-        const product = productCache[item.product_id];
+      for (const row of prepared) {
+        const product = productCache[row.item.product_id];
+        const { quantity, option, qtyInBase } = row;
         const { unitPrice, priceType } = resolveItemPrice(
           product,
-          item.quantity,
+          quantity,
+          option,
         );
-        const subtotal = unitPrice * item.quantity;
-        const newStock = product.stock - item.quantity;
+        const subtotal = unitPrice * quantity;
+        const prevStock = Number(product.stock);
+        const newStock = Math.round((prevStock - qtyInBase) * 1000) / 1000;
+
+        // unit_cost = modal per 1 qty baris (cost dasar × conversion)
+        // supaya laporan yang pakai unit_cost * quantity tetap = HPP benar
+        const costPerBase = parseFloat(product.cost_price) || 0;
+        const unitCost =
+          Math.round(costPerBase * (Number(option.conversionQty) || 1) * 100) /
+          100;
+
+        const optionType =
+          option.type === "unit" || option.type === "variant"
+            ? option.type
+            : "none";
+        const optionLabel =
+          option.label || (optionType === "none" ? product.unit || null : null);
 
         await conn.execute(
           `INSERT INTO transaction_items
-             (transaction_id, product_id, product_name, product_barcode, quantity, unit_price, price_type, unit_cost, discount, subtotal, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+             (transaction_id, product_id, product_name, product_barcode, quantity,
+              unit_price, price_type, option_type, option_id, option_label, conversion_qty,
+              unit_cost, discount, subtotal, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
           [
             transactionId,
             product.id,
             product.name,
             product.barcode,
-            item.quantity,
+            quantity,
             unitPrice,
             priceType,
-            product.cost_price,
+            optionType,
+            option.id,
+            optionLabel,
+            Number(option.conversionQty) || 1,
+            unitCost,
             subtotal,
             occurredAt,
           ],
@@ -140,16 +289,18 @@ const transactionModel = {
           newStock,
           product.id,
         ]);
+        product.stock = newStock; // update cache jika produk muncul lagi di baris berikutnya
 
         await conn.execute(
           `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
-           VALUES (?, 'out', ?, ?, ?, ?, 'Terjual', ?)`,
+           VALUES (?, 'out', ?, ?, ?, ?, ?, ?)`,
           [
             product.id,
-            item.quantity,
-            product.stock,
+            qtyInBase,
+            prevStock,
             newStock,
             transactionCode,
+            optionLabel ? `Terjual (${quantity} ${optionLabel})` : "Terjual",
             cashierName || "Kasir",
           ],
         );
@@ -158,12 +309,16 @@ const transactionModel = {
           product_id: product.id,
           product_name: product.name,
           product_barcode: product.barcode,
-          quantity: item.quantity,
+          quantity,
           unit_price: unitPrice,
           price_type: priceType,
-          unit_cost: parseFloat(product.cost_price || 0),
+          option_type: optionType,
+          option_id: option.id,
+          option_label: optionLabel,
+          conversion_qty: Number(option.conversionQty) || 1,
+          unit_cost: unitCost,
           subtotal,
-          unit: product.unit || "pcs",
+          unit: optionLabel || product.unit || "pcs",
         });
       }
 

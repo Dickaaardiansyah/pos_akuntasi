@@ -29,6 +29,17 @@ export const EMPTY_PRODUCT_FORM = {
       min_qty_wholesale: "",
     },
   ],
+  // Varian (Es/Panas/Biasa) — alternatif dari satuan tambahan.
+  // Isi salah satu: satuan tambahan (beras) ATAU varian (Aqua es/biasa).
+  variants: [
+    {
+      name: "",
+      price: "",
+      price_wholesale: "",
+      min_qty_wholesale: "",
+      barcode: "",
+    },
+  ],
 };
 
 // Format: 889 + 10 digit timestamp (desimal detik) + 3 digit random.
@@ -79,7 +90,7 @@ export function useProductsPresenter() {
     )
       return false;
     if (filterCategory && p.category_id != filterCategory) return false;
-    if (filterLowStock && p.stock > p.min_stock) return false;
+    if (filterLowStock && Number(p.stock) > Number(p.min_stock)) return false;
     return true;
   });
 
@@ -227,6 +238,22 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
               min_qty_wholesale: "",
             },
           ],
+          variants: [
+            ...(editProduct.variants || []).map((v) => ({
+              name: v.name || "",
+              price: v.price ?? "",
+              price_wholesale: v.price_wholesale ?? "",
+              min_qty_wholesale: v.min_qty_wholesale ?? "",
+              barcode: v.barcode || "",
+            })),
+            {
+              name: "",
+              price: "",
+              price_wholesale: "",
+              min_qty_wholesale: "",
+              barcode: "",
+            },
+          ],
         }
       : EMPTY_PRODUCT_FORM,
   );
@@ -234,6 +261,50 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
   const [isGenerated, setIsGenerated] = useState(false);
   const [barcodeStatus, setBarcodeStatus] = useState("idle"); // idle|checking|ok|duplicate|error
   const debounceRef = useRef(null);
+
+  // Tipe opsi produk dipilih eksplisit lewat toggle di UI (bukan cuma
+  // ditebak dari baris mana yang keisi) — samakan istilahnya dengan
+  // selection_type ("none" | "unit" | "variant") yang dipakai backend &
+  // ProductOptionsModal di kasir, supaya konsisten sistem-lebar.
+  const [optionMode, setOptionModeState] = useState(() => {
+    if ((editProduct?.variants || []).length > 0) return "variant";
+    if ((editProduct?.additional_units || []).length > 0) return "unit";
+    return "none";
+  });
+
+  // Ganti mode = bersihkan bagian yang tidak lagi relevan, supaya tidak ada
+  // data "nyangkut" dari mode sebelumnya yang ikut terkirim ke backend.
+  function setOptionMode(mode) {
+    setOptionModeState(mode);
+    setForm((f) => ({
+      ...f,
+      additional_units:
+        mode === "unit"
+          ? f.additional_units
+          : [
+              {
+                unit_id: null,
+                unit_name: "",
+                conversion_qty: "",
+                price: "",
+                price_wholesale: "",
+                min_qty_wholesale: "",
+              },
+            ],
+      variants:
+        mode === "variant"
+          ? f.variants
+          : [
+              {
+                name: "",
+                price: "",
+                price_wholesale: "",
+                min_qty_wholesale: "",
+                barcode: "",
+              },
+            ],
+    }));
+  }
 
   useEffect(() => {
     const barcode = form.barcode;
@@ -390,6 +461,71 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
     toast.success("Barcode otomatis berhasil di-generate", { duration: 2000 });
   }
 
+  function ensureTrailingVariantRow(rows) {
+    const last = rows[rows.length - 1];
+    const needs =
+      !last ||
+      (last.name && last.name.trim()) ||
+      (last.price !== "" && last.price != null);
+    if (!needs) return rows;
+    return [
+      ...rows,
+      {
+        name: "",
+        price: "",
+        price_wholesale: "",
+        min_qty_wholesale: "",
+        barcode: "",
+      },
+    ];
+  }
+
+  function updateVariantRow(index, patch) {
+    setForm((f) => ({
+      ...f,
+      variants: ensureTrailingVariantRow(
+        f.variants.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+      ),
+    }));
+  }
+
+  function removeVariantRow(index) {
+    setForm((f) => {
+      const next = f.variants.filter((_, i) => i !== index);
+      return {
+        ...f,
+        variants:
+          next.length === 0
+            ? [
+                {
+                  name: "",
+                  price: "",
+                  price_wholesale: "",
+                  min_qty_wholesale: "",
+                  barcode: "",
+                },
+              ]
+            : ensureTrailingVariantRow(next),
+      };
+    });
+  }
+
+  function addVariantRow() {
+    setForm((f) => ({
+      ...f,
+      variants: [
+        ...f.variants,
+        {
+          name: "",
+          price: "",
+          price_wholesale: "",
+          min_qty_wholesale: "",
+          barcode: "",
+        },
+      ],
+    }));
+  }
+
   async function submit() {
     setActiveErrorTab(null);
     if (!form.barcode || !form.name) {
@@ -431,7 +567,7 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       toast.error(
         `Isi nilai konversi satuan "${invalidRow.unit_name || "-"}" dengan benar`,
       );
-      setActiveErrorTab("harga");
+      setActiveErrorTab("opsi");
       return;
     }
 
@@ -445,7 +581,7 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       toast.error(
         `Isi harga jual satuan "${missingPriceRow.unit_name}" terlebih dahulu`,
       );
-      setActiveErrorTab("harga");
+      setActiveErrorTab("opsi");
       return;
     }
 
@@ -462,7 +598,7 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       toast.error(
         `Satuan "${dupe}" dipakai lebih dari satu kali, mohon perbaiki`,
       );
-      setActiveErrorTab("harga");
+      setActiveErrorTab("opsi");
       return;
     }
 
@@ -490,8 +626,40 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       toast.error(
         `Isi jumlah beli minimum grosir untuk satuan "${invalidWholesaleRow.unit_name}" (minimal 2)`,
       );
-      setActiveErrorTab("harga");
+      setActiveErrorTab("opsi");
       return;
+    }
+
+    // Varian terisi (nama+harga) vs satuan tambahan — jangan keduanya. Secara
+    // normal ini tidak akan pernah kejadian lagi karena toggle Tipe Opsi di
+    // tab Opsi Produk otomatis mengosongkan bagian yang tidak dipakai, tapi
+    // dibiarkan sebagai jaring pengaman kalau ada state lama/edit case aneh.
+    const filledVariants = form.variants.filter(
+      (v) => (v.name || "").trim() && Number(v.price) > 0,
+    );
+    const filledUnits = form.additional_units.filter(
+      (row) => row.unit_id && row.conversion_qty,
+    );
+    if (filledVariants.length > 0 && filledUnits.length > 0) {
+      toast.error(
+        "Isi salah satu saja: Satuan tambahan (mis. beras ¼ kg) ATAU Varian (mis. Aqua Es/Biasa)",
+      );
+      setActiveErrorTab("opsi");
+      return;
+    }
+
+    for (const v of filledVariants) {
+      if (
+        v.price_wholesale &&
+        Number(v.price_wholesale) > 0 &&
+        (!v.min_qty_wholesale || Number(v.min_qty_wholesale) < 2)
+      ) {
+        toast.error(
+          `Isi jumlah beli minimum grosir untuk varian "${v.name}" (minimal 2)`,
+        );
+        setActiveErrorTab("opsi");
+        return;
+      }
     }
 
     const payload = {
@@ -510,6 +678,16 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
             row.price_wholesale === "" ? null : row.price_wholesale,
           min_qty_wholesale:
             row.min_qty_wholesale === "" ? null : row.min_qty_wholesale,
+        })),
+      variants: form.variants
+        .filter((v) => (v.name || "").trim() && Number(v.price) > 0)
+        .map((v) => ({
+          name: v.name.trim(),
+          price: v.price,
+          price_wholesale: v.price_wholesale === "" ? null : v.price_wholesale,
+          min_qty_wholesale:
+            v.min_qty_wholesale === "" ? null : v.min_qty_wholesale,
+          barcode: (v.barcode || "").trim() || null,
         })),
     };
 
@@ -544,6 +722,8 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
     generateBarcode,
     submit,
     activeErrorTab,
+    optionMode,
+    setOptionMode,
     selectBaseUnit,
     addUnitRow,
     selectAdditionalUnit,
@@ -551,5 +731,8 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
     clearUnitRowSelection,
     removeUnitRow,
     unitNameTaken,
+    updateVariantRow,
+    removeVariantRow,
+    addVariantRow,
   };
 }

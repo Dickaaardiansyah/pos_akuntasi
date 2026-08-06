@@ -4,7 +4,7 @@ import { Plus, Pencil, Trash2, PackagePlus, Barcode as BarcodeIcon, Sparkles, Ta
 import { useProductsPresenter, useProductFormPresenter } from "../../presenters/useProductsPresenter";
 import { PageLoader, EmptyState, SearchInput, Badge, SectionHeader, SearchCreateSelect, ChipSearchSelect, ConfirmDialog } from "../components/UI";
 import BarcodeModal from "../components/BarcodeModal";
-import { formatRupiah } from "../../utils/format";
+import { formatRupiah, formatQty, formatRupiahInput, parseRupiahInput } from "../../utils/format";
 
 export default function Products() {
   const pr = useProductsPresenter();
@@ -66,15 +66,15 @@ export default function Products() {
               </thead>
               <tbody>
                 {pr.filtered.map((product) => (
-                  <tr key={product.id} className={product.stock <= product.min_stock ? "low-stock-row" : ""}>
+                  <tr key={product.id} className={Number(product.stock) <= Number(product.min_stock) ? "low-stock-row" : ""}>
                     <td className="font-mono text-xs">{product.barcode}</td>
                     <td className="font-bold">{product.name}</td>
                     <td>{product.category_name || "-"}</td>
                     <td className="font-mono">{formatRupiah(product.price)}</td>
                     <td className="font-mono text-muted">{formatRupiah(product.cost_price)}</td>
                     <td>
-                      {product.stock} {product.unit}
-                      {product.stock <= product.min_stock && <Badge variant="orange">Menipis</Badge>}
+                      {formatQty(product.stock)} {product.unit}
+                      {Number(product.stock) <= Number(product.min_stock) && <Badge variant="orange">Menipis</Badge>}
                     </td>
                     <td>
                       <div className="flex gap-2">
@@ -131,6 +131,7 @@ export default function Products() {
 const PRODUCT_FORM_TABS = [
   { id: "umum", label: "Informasi Umum" },
   { id: "harga", label: "Harga & Satuan" },
+  { id: "opsi", label: "Opsi Produk" },
   { id: "stok", label: "Stok" },
 ];
 
@@ -215,7 +216,13 @@ function ProductFormModal({ editProduct, categories, units, onCreateCategory, on
             <>
               <div className="form-group">
                 <label className="form-label">Harga Modal</label>
-                <input type="number" min="0" className="form-input" value={f.form.cost_price} onChange={(e) => f.setField("cost_price", e.target.value)} />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className="form-input"
+                  value={f.form.cost_price === "" || f.form.cost_price == null ? "" : formatRupiahInput(f.form.cost_price)}
+                  onChange={(e) => f.setField("cost_price", e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
+                />
                 <div className="form-hint">Dipakai untuk hitung laba &amp; laporan Laba Rugi</div>
               </div>
 
@@ -223,9 +230,8 @@ function ProductFormModal({ editProduct, categories, units, onCreateCategory, on
                 <label className="form-label">Satuan &amp; Harga</label>
                 <div className="form-hint mb-2">
                   Baris pertama adalah satuan dasar (dipakai untuk mencatat stok), lengkap dengan harga
-                  jual &amp; harga grosirnya sendiri. Tambahkan satuan lain di bawahnya beserta konversi
-                  dan harganya — mis. BOX = 12 berarti 1 BOX setara 12 satuan dasar. Harga grosir wajib
-                  disertai jumlah beli minimum, supaya jelas kapan harga itu berlaku.
+                  jual &amp; harga grosirnya sendiri. Harga grosir wajib disertai jumlah beli minimum,
+                  supaya jelas kapan harga itu berlaku.
                 </div>
                 <div className="unit-conversion-list">
                   <BaseUnitRow
@@ -241,27 +247,108 @@ function ProductFormModal({ editProduct, categories, units, onCreateCategory, on
                     onPriceWholesaleChange={(price_wholesale) => f.setField("price_wholesale", price_wholesale)}
                     onMinQtyWholesaleChange={(min_qty_wholesale) => f.setField("min_qty_wholesale", min_qty_wholesale)}
                   />
-                  {f.form.additional_units.map((row, index) => (
-                    <UnitConversionRow
-                      key={index}
-                      row={row}
-                      units={units}
-                      baseUnitName={f.form.unit || "satuan dasar"}
-                      onCreateUnit={onCreateUnit}
-                      onSelect={(option) => f.selectAdditionalUnit(index, option)}
-                      onQtyChange={(qty) => f.updateUnitRow(index, { conversion_qty: qty })}
-                      onPriceChange={(price) => f.updateUnitRow(index, { price })}
-                      onPriceWholesaleChange={(price_wholesale) => f.updateUnitRow(index, { price_wholesale })}
-                      onMinQtyWholesaleChange={(min_qty_wholesale) => f.updateUnitRow(index, { min_qty_wholesale })}
-                      onClearSelection={() => f.clearUnitRowSelection(index)}
-                      onRemove={() => f.removeUnitRow(index)}
-                    />
-                  ))}
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={f.addUnitRow}>
-                  <Plus size={14} /> Tambah Satuan
-                </button>
+                {f.optionMode === "unit" && (
+                  <div className="form-hint mt-2">
+                    Satuan tambahan (BOX, LUSIN, dll.) diatur di tab <b>Opsi Produk</b>.
+                  </div>
+                )}
               </div>
+            </>
+          )}
+
+          {tab === "opsi" && (
+            <>
+              <div className="form-group">
+                <label className="form-label">Tipe Opsi Produk</label>
+                <div className="form-hint mb-2">
+                  Menentukan apa yang muncul di popup kasir saat produk ini diklik.
+                  Pilih salah satu — kalau bingung, biarkan di "Tanpa Opsi".
+                </div>
+                <div className="option-mode-toggle">
+                  <button
+                    type="button"
+                    className={`option-mode-toggle__item ${f.optionMode === "none" ? "active" : ""}`}
+                    onClick={() => f.setOptionMode("none")}
+                  >
+                    <span className="option-mode-toggle__title">Tanpa Opsi</span>
+                    <span className="option-mode-toggle__desc">Klik langsung masuk keranjang</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`option-mode-toggle__item ${f.optionMode === "unit" ? "active" : ""}`}
+                    onClick={() => f.setOptionMode("unit")}
+                  >
+                    <span className="option-mode-toggle__title">Satuan Tambahan</span>
+                    <span className="option-mode-toggle__desc">mis. Pcs / Lusin / Box</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`option-mode-toggle__item ${f.optionMode === "variant" ? "active" : ""}`}
+                    onClick={() => f.setOptionMode("variant")}
+                  >
+                    <span className="option-mode-toggle__title">Varian</span>
+                    <span className="option-mode-toggle__desc">mis. Es / Panas / Biasa</span>
+                  </button>
+                </div>
+              </div>
+
+              {f.optionMode === "unit" && (
+                <div className="form-group mt-3">
+                  <label className="form-label">Satuan tambahan</label>
+                  <div className="form-hint mb-2">
+                    Baris pertama di tab Harga &amp; Satuan otomatis jadi satuan dasar (dipakai
+                    mencatat stok). Tambahkan satuan lain di sini beserta konversi &amp;
+                    harganya — mis. BOX = 12 berarti 1 BOX setara 12 satuan dasar.
+                  </div>
+                  <div className="unit-conversion-list">
+                    {f.form.additional_units.map((row, index) => (
+                      <UnitConversionRow
+                        key={index}
+                        row={row}
+                        units={units}
+                        baseUnitName={f.form.unit || "satuan dasar"}
+                        onCreateUnit={onCreateUnit}
+                        onSelect={(option) => f.selectAdditionalUnit(index, option)}
+                        onQtyChange={(qty) => f.updateUnitRow(index, { conversion_qty: qty })}
+                        onPriceChange={(price) => f.updateUnitRow(index, { price })}
+                        onPriceWholesaleChange={(price_wholesale) => f.updateUnitRow(index, { price_wholesale })}
+                        onMinQtyWholesaleChange={(min_qty_wholesale) => f.updateUnitRow(index, { min_qty_wholesale })}
+                        onClearSelection={() => f.clearUnitRowSelection(index)}
+                        onRemove={() => f.removeUnitRow(index)}
+                      />
+                    ))}
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={f.addUnitRow}>
+                    <Plus size={14} /> Tambah Satuan
+                  </button>
+                </div>
+              )}
+
+              {f.optionMode === "variant" && (
+                <div className="form-group mt-3">
+                  <label className="form-label">Varian produk</label>
+                  <div className="form-hint mb-2">
+                    Untuk produk yang sama tapi beda opsi tanpa mengubah stok terpisah —
+                    mis. Aqua <b>Biasa</b> / <b>Es</b>, Kopi <b>Panas</b> / <b>Dingin</b>.
+                    Setiap varian punya harga sendiri; stok tetap satu (satuan dasar).
+                  </div>
+                  <div className="unit-conversion-list">
+                    {f.form.variants.map((row, index) => (
+                      <VariantRow
+                        key={index}
+                        row={row}
+                        onChange={(patch) => f.updateVariantRow(index, patch)}
+                        onRemove={() => f.removeVariantRow(index)}
+                        canRemove={f.form.variants.length > 1}
+                      />
+                    ))}
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={f.addVariantRow}>
+                    <Plus size={14} /> Tambah Varian
+                  </button>
+                </div>
+              )}
             </>
           )}
 
@@ -375,6 +462,84 @@ function BaseUnitRow({
 // Setiap satuan tambahan (mis. BOX, LUSIN) punya harga jual sendiri —
 // bukan cuma faktor konversi — persis seperti "Def. Hrg Jual Satuan #1/#2"
 // pada referensi. Baris harga hanya muncul begitu satuannya sudah dipilih.
+
+function VariantRow({ row, onChange, onRemove, canRemove }) {
+  const filled = (row.name || "").trim() || row.price;
+  return (
+    <div className="unit-conversion-row">
+      <div className="unit-conversion-row__top" style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
+        <div className="form-group" style={{ flex: "1 1 140px", marginBottom: 0 }}>
+          <label className="form-label form-label--sm">Nama Varian</label>
+          <input
+            className="form-input"
+            value={row.name}
+            onChange={(e) => onChange({ name: e.target.value })}
+            placeholder="Mis. Biasa, Es, Panas"
+          />
+        </div>
+        <div className="form-group" style={{ flex: "1 1 120px", marginBottom: 0 }}>
+          <label className="form-label form-label--sm">
+            Harga Jual {filled ? <span className="text-danger">*</span> : null}
+          </label>
+          <input
+            type="text"
+            inputMode="numeric"
+            className="form-input"
+            value={row.price === "" || row.price == null ? "" : formatRupiahInput(row.price)}
+            onChange={(e) => onChange({ price: e.target.value === "" ? "" : parseRupiahInput(e.target.value) })}
+            placeholder="0"
+          />
+        </div>
+        <div className="form-group" style={{ flex: "1 1 120px", marginBottom: 0 }}>
+          <label className="form-label form-label--sm">Harga Grosir (opsional)</label>
+          <input
+            type="text"
+            inputMode="numeric"
+            className="form-input"
+            value={row.price_wholesale === "" || row.price_wholesale == null ? "" : formatRupiahInput(row.price_wholesale)}
+            onChange={(e) => onChange({ price_wholesale: e.target.value === "" ? "" : parseRupiahInput(e.target.value) })}
+            placeholder="Kosongkan jika tidak ada"
+          />
+        </div>
+        <div className="form-group" style={{ flex: "0 1 100px", marginBottom: 0 }}>
+          <label className="form-label form-label--sm">
+            Min. Grosir {row.price_wholesale ? <span className="text-danger">*</span> : null}
+          </label>
+          <input
+            type="number"
+            min="2"
+            className="form-input"
+            value={row.min_qty_wholesale}
+            onChange={(e) => onChange({ min_qty_wholesale: e.target.value })}
+            placeholder={row.price_wholesale ? "mis. 3" : "-"}
+            disabled={!row.price_wholesale}
+          />
+        </div>
+        <div className="form-group" style={{ flex: "1 1 120px", marginBottom: 0 }}>
+          <label className="form-label form-label--sm">Barcode (opsional)</label>
+          <input
+            className="form-input"
+            value={row.barcode}
+            onChange={(e) => onChange({ barcode: e.target.value })}
+            placeholder="Opsional"
+          />
+        </div>
+        {canRemove && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon btn-sm"
+            style={{ marginTop: 22 }}
+            onClick={onRemove}
+            title="Hapus varian"
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function UnitConversionRow({ row, units, baseUnitName, onCreateUnit, onSelect, onQtyChange, onPriceChange, onPriceWholesaleChange, onMinQtyWholesaleChange, onClearSelection, onRemove }) {
   return (
     <div className="unit-conversion-row-block">
@@ -413,11 +578,11 @@ function UnitConversionRow({ row, units, baseUnitName, onCreateUnit, onSelect, o
               Harga Jual / {row.unit_name} <span className="text-danger">*</span>
             </label>
             <input
-              type="number"
-              min="0"
+              type="text"
+              inputMode="numeric"
               className="form-input"
-              value={row.price}
-              onChange={(e) => onPriceChange(e.target.value)}
+              value={row.price === "" || row.price == null ? "" : formatRupiahInput(row.price)}
+              onChange={(e) => onPriceChange(e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
               placeholder="0"
             />
           </div>
@@ -426,11 +591,11 @@ function UnitConversionRow({ row, units, baseUnitName, onCreateUnit, onSelect, o
               Harga Grosir / {row.unit_name} (opsional)
             </label>
             <input
-              type="number"
-              min="0"
+              type="text"
+              inputMode="numeric"
               className="form-input"
-              value={row.price_wholesale}
-              onChange={(e) => onPriceWholesaleChange(e.target.value)}
+              value={row.price_wholesale === "" || row.price_wholesale == null ? "" : formatRupiahInput(row.price_wholesale)}
+              onChange={(e) => onPriceWholesaleChange(e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
               placeholder="Kosongkan jika tidak ada"
             />
           </div>
@@ -567,7 +732,7 @@ function StockAdjustModal({ product, onUpdate, onClose }) {
       <div className="modal modal--small">
         <div className="modal-header"><h2 className="modal-title">Sesuaikan Stok — {product.name}</h2></div>
         <div className="modal-body">
-          <div className="text-sm text-muted mb-3">Stok saat ini: <b>{product.stock} {product.unit}</b></div>
+          <div className="text-sm text-muted mb-3">Stok saat ini: <b>{formatQty(product.stock)} {product.unit}</b></div>
           <div className="form-group">
             <label className="form-label">Jenis Perubahan</label>
             <select className="form-select" value={type} onChange={(e) => setType(e.target.value)}>

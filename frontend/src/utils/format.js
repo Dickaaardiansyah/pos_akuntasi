@@ -114,11 +114,58 @@ export function formatChartPeriod(value, granularity = "daily") {
 }
 
 export function formatNumber(num) {
-  if (!num) return "0";
-  return new Intl.NumberFormat("id-ID").format(num);
+  if (num === null || num === undefined || num === "") return "0";
+  const x = Number(num);
+  if (!Number.isFinite(x)) return "0";
+  return new Intl.NumberFormat("id-ID").format(x);
+}
+
+/**
+ * Format qty/stok (boleh desimal).
+ * 127 → "127", 249.5 → "249,5", 0.25 → "0,25"
+ * Hindari "127.000" yang terbaca sebagai 127 ribu di locale ID.
+ */
+export function formatQty(num) {
+  const x = Number(num);
+  if (!Number.isFinite(x)) return "0";
+  return x.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 }
 
 // settings diambil dari MySQL via API — dikirim dari komponen
+
+/**
+ * Label baris item transaksi/struk yang ramah dibaca.
+ * Contoh: "Mama Merah 25 kg (1/2 kg) × 1"  atau  "Aqua 600ml — Es × 2"
+ */
+export function formatSaleItemLabel(item) {
+  const name = item.product_name || item.name || "Produk";
+  const option =
+    item.option_label ||
+    item.optionLabel ||
+    item.unit_label ||
+    item.selected_unit ||
+    "";
+  const qty = formatQty(item.quantity ?? item.qty ?? 0);
+  if (option && String(option).trim()) {
+    return `${name} (${String(option).trim()}) × ${qty}`;
+  }
+  return `${name} × ${qty}`;
+}
+
+/** Format input rupiah saat mengetik: 5000 → "5.000" */
+export function formatRupiahInput(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  return Number(digits).toLocaleString("id-ID");
+}
+
+/** Parse hasil formatRupiahInput kembali ke number */
+export function parseRupiahInput(formatted) {
+  const digits = String(formatted ?? "").replace(/\D/g, "");
+  if (!digits) return 0;
+  return Number(digits);
+}
+
 export function generateReceiptHTML(transaction, settings = {}) {
   if (!transaction) return "";
 
@@ -149,9 +196,9 @@ export function generateReceiptHTML(transaction, settings = {}) {
     .map(
       (item) => `
     <tr>
-      <td style="padding:2px 0;vertical-align:top">${item.product_name}</td>
+      <td style="padding:2px 0;vertical-align:top">${formatSaleItemLabel(item)}</td>
       <td style="text-align:right;padding:2px 0;white-space:nowrap;vertical-align:top">
-        ${item.quantity}x ${formatRupiah(item.unit_price)}
+        ${formatRupiah(item.unit_price)}
       </td>
     </tr>
     <tr>

@@ -2,7 +2,7 @@
 import { Eye, X, Printer, Calendar, CalendarDays, Circle, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { useTransactionsPresenter } from "../../presenters/useTransactionsPresenter";
 import { PageLoader, EmptyState, Badge } from "../components/UI";
-import { formatRupiah, formatDateTime, formatDate } from "../../utils/format";
+import { formatRupiah, formatDateTime, formatDate, formatSaleItemLabel } from "../../utils/format";
 
 const PAYMENT_LABEL = { cash: "Tunai", debit: "Debit/Kredit", qris: "QRIS", transfer: "Transfer" };
 
@@ -138,7 +138,7 @@ export default function Transactions() {
               <div className="divider" />
               {t.selected.items?.map((item) => (
                 <div key={item.id} className="statement-row">
-                  <span>{item.product_name} x{item.quantity}</span>
+                  <span>{formatSaleItemLabel(item)}</span>
                   <span className="statement-value">{formatRupiah(item.subtotal)}</span>
                 </div>
               ))}

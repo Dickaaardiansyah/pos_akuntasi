@@ -1,8 +1,7 @@
 // src/presenters/useCashierPresenter.js
 // ─────────────────────────────────────────────────────────────────────────────
-// PRESENTER LAYER — seluruh logika halaman Kasir: keranjang belanja, pencarian
-// produk, proses pembayaran, dan pencetakan struk. View (Cashier.jsx) hanya
-// merender apa yang presenter ini sediakan.
+// PRESENTER LAYER — Kasir: keranjang, satuan/varian, qty desimal, checkout.
+// Model B: stok dipotong dalam satuan dasar (qty × conversion_qty).
 // ─────────────────────────────────────────────────────────────────────────────
 import { useState, useRef, useEffect, useMemo } from "react";
 import toast from "react-hot-toast";
@@ -20,26 +19,86 @@ export const PAYMENT_METHODS = [
   { id: "open_bill", label: "Open Bill" },
 ];
 
-// Jatuh tempo default Open Bill: +30 hari dari hari ini (bisa diubah kasir).
 function defaultDueDate() {
   const d = new Date();
   d.setDate(d.getDate() + 30);
   return d.toISOString().slice(0, 10);
 }
 
-// Menentukan harga & jenis harga (retail/wholesale) yang berlaku secara
-// OTOMATIS berdasarkan jumlah beli dibanding min_qty_wholesale produk — tidak
-// lagi dipilih manual oleh kasir. Begitu qty di keranjang mencapai/melewati
-// batas ini (dan produk itu punya harga grosir), harga grosir langsung
-// dipakai; keputusan akhir tetap divalidasi ulang di backend
-// (lihat resolveItemPrice di transactionModel.js) supaya tidak bisa dimanipulasi dari klien.
-function resolveAutoPricing(product, qty) {
+function round3(n) {
+  return Math.round(Number(n) * 1000) / 1000;
+}
+
+/** Harga otomatis ecer/grosir untuk opsi yang dipilih. */
+function resolveAutoPricing(product, qty, option = null) {
+  const q = Number(qty) || 0;
+
+  if (option && option.type === "variant") {
+    const wholesale = parseFloat(option.priceWholesale);
+    const minQty = parseInt(option.minQtyWholesale, 10);
+    if (wholesale > 0 && minQty > 0 && q >= minQty) {
+      return { priceType: "wholesale", price: wholesale };
+    }
+    return { priceType: "retail", price: parseFloat(option.price) };
+  }
+
+  if (option && option.type === "unit" && !option.isBase) {
+    const factor = Number(option.conversionQty) || 1;
+    let retail = parseFloat(option.price);
+    if (!retail || retail <= 0) retail = parseFloat(product.price) * factor;
+    const wholesale = parseFloat(option.priceWholesale);
+    const minQty = parseInt(option.minQtyWholesale, 10);
+    if (wholesale > 0 && minQty > 0 && q >= minQty) {
+      return { priceType: "wholesale", price: wholesale };
+    }
+    if ((!wholesale || wholesale <= 0) && product.price_wholesale) {
+      const baseMin = parseInt(product.min_qty_wholesale, 10);
+      const qtyInBase = q * factor;
+      if (baseMin > 0 && qtyInBase >= baseMin) {
+        return {
+          priceType: "wholesale",
+          price: parseFloat(product.price_wholesale) * factor,
+        };
+      }
+    }
+    return { priceType: "retail", price: retail };
+  }
+
+  // Satuan dasar
   const wholesale = parseFloat(product.price_wholesale);
   const minQty = parseInt(product.min_qty_wholesale, 10);
-  const eligible = wholesale > 0 && minQty > 0 && qty >= minQty;
+  if (wholesale > 0 && minQty > 0 && q >= minQty) {
+    return { priceType: "wholesale", price: wholesale };
+  }
+  return { priceType: "retail", price: parseFloat(product.price) };
+}
+
+function cartLineKey(productId, option) {
+  const t = option?.type || "none";
+  const id = option?.id != null ? option.id : "base";
+  return `${productId}:${t}:${id}`;
+}
+
+function needsOptionPicker(product) {
+  if (!product) return false;
+  if (product.selection_type === "variant" || product.selection_type === "unit")
+    return true;
+  return (
+    Array.isArray(product.additional_units) &&
+    product.additional_units.length > 0
+  );
+}
+
+function baseOption(product) {
   return {
-    priceType: eligible ? "wholesale" : "retail",
-    price: eligible ? wholesale : parseFloat(product.price),
+    type: "unit",
+    id: null,
+    label: product.unit || "pcs",
+    conversionQty: 1,
+    isBase: true,
+    price: product.price,
+    priceWholesale: product.price_wholesale,
+    minQtyWholesale: product.min_qty_wholesale,
   };
 }
 
@@ -56,26 +115,26 @@ export function useCashierPresenter() {
   const [cashierName, setCashierName] = useState("Kasir");
   const [customerName, setCustomerName] = useState("");
   const [discount, setDiscount] = useState(0);
-  // ── Open Bill: pilih pelanggan terdaftar ATAU ketik nama baru, + jatuh tempo
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [dueDate, setDueDate] = useState(defaultDueDate());
   const [loadingPayment, setLoadingPayment] = useState(false);
   const [lastReceipt, setLastReceipt] = useState(null);
   const [storeSettings, setStoreSettings] = useState({});
+  // Produk yang sedang menunggu pilihan satuan/varian
+  const [optionProduct, setOptionProduct] = useState(null);
 
   const barcodeInputRef = useRef(null);
-
   const printer = usePrinterContext();
 
   useEffect(() => {
     productModel
       .list()
-      .then((r) => setAllProducts(r.data))
+      .then((r) => setAllProducts(r.data || []))
       .catch(() => toast.error("Gagal memuat produk"));
     productModel
       .listCategories()
-      .then((r) => setCategories(r.data))
+      .then((r) => setCategories(r.data || []))
       .catch(() => {});
     settingsModel
       .get()
@@ -83,7 +142,7 @@ export function useCashierPresenter() {
       .catch(() => {});
     customerModel
       .getAll({})
-      .then((r) => setCustomers(r.data))
+      .then((r) => setCustomers(r.data || []))
       .catch(() => {});
     barcodeInputRef.current?.focus();
     try {
@@ -106,38 +165,85 @@ export function useCashierPresenter() {
     return result;
   }, [allProducts, selectedCategory, searchTerm]);
 
-  function addToCart(product) {
-    if (product.stock <= 0) {
+  function stockNeeded(qty, option) {
+    const factor = Number(option?.conversionQty) || 1;
+    return round3(Number(qty) * factor);
+  }
+
+  /** Klik produk dari grid / hasil scan. */
+  function handleProductPick(product) {
+    if (Number(product.stock) <= 0) {
       toast.error(`Stok ${product.name} habis`);
       return;
     }
+    if (needsOptionPicker(product)) {
+      setOptionProduct(product);
+      return;
+    }
+    addToCartWithOption(product, baseOption(product));
+  }
+
+  function onOptionSelect(opt) {
+    if (!optionProduct) return;
+    const product = optionProduct;
+    setOptionProduct(null);
+    const option = {
+      type: opt.type,
+      id: opt.id,
+      label: opt.label,
+      conversionQty: Number(opt.conversionQty) || 1,
+      isBase: !!opt.isBase,
+      price: opt.price,
+      priceWholesale: opt.priceWholesale,
+      minQtyWholesale: opt.minQtyWholesale,
+    };
+    addToCartWithOption(product, option);
+  }
+
+  function addToCartWithOption(product, option) {
+    const key = cartLineKey(product.id, option);
+    const pricing = resolveAutoPricing(product, 1, option);
+    const need = stockNeeded(1, option);
+
     setCart((prev) => {
-      const existing = prev.find((i) => i.id === product.id);
+      const existing = prev.find((i) => i.lineKey === key);
       if (existing) {
-        if (existing.qty >= product.stock) {
+        const newQty = round3(existing.qty + 1);
+        const newNeed = stockNeeded(newQty, option);
+        if (newNeed > Number(product.stock) + 0.0005) {
           toast.error(`Stok ${product.name} tidak cukup`);
           return prev;
         }
-        const newQty = existing.qty + 1;
-        const wasRetail = existing.priceType !== "wholesale";
-        const pricing = resolveAutoPricing(existing, newQty);
-        if (wasRetail && pricing.priceType === "wholesale") {
+        const nextPricing = resolveAutoPricing(product, newQty, option);
+        if (
+          existing.priceType !== "wholesale" &&
+          nextPricing.priceType === "wholesale"
+        ) {
           toast.success(
-            `Harga grosir ${existing.name} otomatis berlaku (beli ${newQty})`,
+            `Harga grosir ${product.name} otomatis berlaku (beli ${newQty})`,
             { duration: 2000 },
           );
         }
         return prev.map((i) =>
-          i.id === product.id ? { ...i, qty: newQty, ...pricing } : i,
+          i.lineKey === key ? { ...i, qty: newQty, ...nextPricing } : i,
         );
       }
+
+      if (need > Number(product.stock) + 0.0005) {
+        toast.error(`Stok ${product.name} tidak cukup`);
+        return prev;
+      }
+
       return [
         ...prev,
         {
           ...product,
+          lineKey: key,
           qty: 1,
+          option,
+          unitLabel: option.label || product.unit || "pcs",
           basePrice: parseFloat(product.price),
-          ...resolveAutoPricing(product, 1),
+          ...pricing,
         },
       ];
     });
@@ -150,7 +256,7 @@ export function useCashierPresenter() {
     if (!code) return;
     try {
       const res = await productModel.getByBarcode(code);
-      addToCart(res.data);
+      handleProductPick(res.data);
       barcodeInputRef.current?.classList.add("scanning");
       setTimeout(
         () => barcodeInputRef.current?.classList.remove("scanning"),
@@ -163,19 +269,20 @@ export function useCashierPresenter() {
     }
   }
 
-  function changeQty(productId, delta) {
+  function changeQty(lineKey, delta) {
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.id !== productId) return item;
-          const newQty = item.qty + delta;
+          if (item.lineKey !== lineKey) return item;
+          const newQty = round3(item.qty + delta);
           if (newQty <= 0) return null;
-          if (newQty > item.stock) {
+          const need = stockNeeded(newQty, item.option);
+          if (need > Number(item.stock) + 0.0005) {
             toast.error("Stok tidak mencukupi");
             return item;
           }
           const wasWholesale = item.priceType === "wholesale";
-          const pricing = resolveAutoPricing(item, newQty);
+          const pricing = resolveAutoPricing(item, newQty, item.option);
           if (!wasWholesale && pricing.priceType === "wholesale") {
             toast.success(
               `Harga grosir ${item.name} otomatis berlaku (beli ${newQty})`,
@@ -184,10 +291,7 @@ export function useCashierPresenter() {
           } else if (wasWholesale && pricing.priceType === "retail") {
             toast(
               `Harga grosir ${item.name} tidak berlaku lagi (beli ${newQty})`,
-              {
-                duration: 2000,
-                icon: "ℹ️",
-              },
+              { duration: 2000, icon: "ℹ️" },
             );
           }
           return { ...item, qty: newQty, ...pricing };
@@ -196,8 +300,31 @@ export function useCashierPresenter() {
     );
   }
 
-  function removeFromCart(productId) {
-    setCart((prev) => prev.filter((i) => i.id !== productId));
+  /** Input qty bebas (desimal) dari form. */
+  function setQtyExact(lineKey, raw) {
+    const parsed = parseFloat(String(raw).replace(",", "."));
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.lineKey !== lineKey) return item;
+          if (!Number.isFinite(parsed) || parsed <= 0) return null;
+          const newQty = round3(parsed);
+          const need = stockNeeded(newQty, item.option);
+          if (need > Number(item.stock) + 0.0005) {
+            toast.error(
+              `Stok tidak cukup (butuh ${need} ${item.unit || "satuan dasar"})`,
+            );
+            return item;
+          }
+          const pricing = resolveAutoPricing(item, newQty, item.option);
+          return { ...item, qty: newQty, ...pricing };
+        })
+        .filter(Boolean),
+    );
+  }
+
+  function removeFromCart(lineKey) {
+    setCart((prev) => prev.filter((i) => i.lineKey !== lineKey));
   }
 
   function clearCart() {
@@ -217,31 +344,20 @@ export function useCashierPresenter() {
       toast.error("Keranjang kosong");
       return;
     }
-    setPaymentAmount(
-      paymentMethod === "cash"
-        ? Math.ceil(total / 1000) * 1000
-        : paymentMethod === "open_bill"
-          ? 0
-          : total,
-    );
-    if (paymentMethod === "open_bill") setDueDate(defaultDueDate());
+    setPaymentAmount("");
     setShowPayment(true);
   }
 
   function selectPaymentMethod(id) {
     setPaymentMethod(id);
-    if (id === "open_bill") {
-      // Open Bill: default DP Rp0 (boleh diisi kasir), jatuh tempo +30 hari
-      setPaymentAmount(0);
-      setDueDate(defaultDueDate());
-    } else {
-      setPaymentAmount(id === "cash" ? Math.ceil(total / 1000) * 1000 : total);
+    if (id !== "cash" && id !== "open_bill") {
+      setPaymentAmount(String(total));
     }
   }
 
-  function selectCustomer(customerId) {
-    setSelectedCustomerId(customerId);
-    const c = customers.find((c) => String(c.id) === String(customerId));
+  function selectCustomer(id) {
+    setSelectedCustomerId(id);
+    const c = customers.find((x) => String(x.id) === String(id));
     if (c) setCustomerName(c.name);
   }
 
@@ -274,6 +390,18 @@ export function useCashierPresenter() {
           product_id: i.id,
           quantity: i.qty,
           price_type: i.priceType,
+          option: i.option
+            ? {
+                type: i.option.type,
+                id: i.option.id,
+                label: i.option.label,
+                conversion_qty: i.option.conversionQty,
+                isBase: i.option.isBase,
+                price: i.option.price,
+                price_wholesale: i.option.priceWholesale,
+                min_qty_wholesale: i.option.minQtyWholesale,
+              }
+            : { type: "none", conversion_qty: 1 },
         })),
         payment_method: paymentMethod,
         payment_amount: paidAmount,
@@ -292,6 +420,11 @@ export function useCashierPresenter() {
       setCustomerName("");
       setSelectedCustomerId("");
       setDueDate(defaultDueDate());
+      // Refresh stok di grid
+      productModel
+        .list()
+        .then((r) => setAllProducts(r.data || []))
+        .catch(() => {});
       toast.success(
         isOpenBill
           ? "Transaksi Open Bill berhasil dicatat!"
@@ -309,7 +442,6 @@ export function useCashierPresenter() {
   }
 
   return {
-    // data
     cart,
     barcode,
     searchTerm,
@@ -334,7 +466,7 @@ export function useCashierPresenter() {
     storeSettings,
     barcodeInputRef,
     printer,
-    // setters
+    optionProduct,
     setSearchTerm,
     setSelectedCategory,
     setBarcode,
@@ -345,10 +477,12 @@ export function useCashierPresenter() {
     setPaymentAmount,
     setShowPayment,
     setLastReceipt,
-    // actions
-    addToCart,
+    setOptionProduct,
+    handleProductPick,
+    onOptionSelect,
     submitBarcode,
     changeQty,
+    setQtyExact,
     removeFromCart,
     clearCart,
     openPaymentModal,
@@ -356,5 +490,7 @@ export function useCashierPresenter() {
     selectCustomer,
     processPayment,
     printReceipt,
+    // alias lama supaya view lama tidak putus total
+    addToCart: handleProductPick,
   };
 }
