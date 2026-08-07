@@ -10,11 +10,23 @@
 //   saldo_sistem = modal_awal + total_penjualan_tunai + total_kas_masuk
 //                  - total_kas_keluar
 //   selisih      = kas_fisik - saldo_sistem
+//
+// "total_penjualan_tunai" mencakup transaksi tunai penuh DAN DP tunai
+// transaksi Open Bill (lihat cashRegisterModel.sumCashSales) — keduanya
+// sama-sama di-debit ke akun Kas (1100) oleh journalService.postSaleJournal.
+//
+// CATATAN SKOP: modul ini merepresentasikan laci kasir harian, BUKAN saldo
+// akun Kas (COA 1100) di pembukuan secara keseluruhan. Transaksi lain yang
+// juga menyentuh akun Kas di jurnal — pembayaran piutang/utang tunai,
+// pembelian tunai, setoran/prive modal tunai, beban operasional — sengaja
+// tidak dihitung di sini. Kalau operasional toko juga memakai laci yang
+// sama untuk transaksi-transaksi itu, saldo "seharusnya" di modul ini akan
+// berbeda dari saldo akun Kas di Neraca Saldo — itu memang konsekuensi dari
+// keputusan desain ini, bukan bug.
 // ─────────────────────────────────────────────────────────────────────────────
 const cashRegisterModel = require("../models/cashRegisterModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { toLocalDatetime } = require("./transactionService");
-const journalService = require("./journalService");
 
 const CASH_OUT_CATEGORIES = [
   { id: "sedekah_donasi", label: "Sedekah / Donasi" },
@@ -144,8 +156,12 @@ const cashRegisterService = {
       throw new ValidationError("Jumlah harus lebih dari 0");
     }
 
+    // Insert pergerakan kas + posting jurnal terjadi dalam SATU DB
+    // transaction di cashRegisterModel.createMovement — kalau jurnal gagal,
+    // pergerakan kas ini ikut rollback (tidak lagi best-effort).
     await cashRegisterModel.createMovement({
       shiftId: shift.id,
+      shiftCode: shift.shift_code,
       type,
       category,
       amount: Number(amount),
@@ -153,21 +169,6 @@ const cashRegisterService = {
       createdBy: payload.created_by,
       occurredAt: toLocalDatetime(),
     });
-
-    // Posting jurnal otomatis (Dr/Cr Kas vs Beban/Modal/Pendapatan Lain-lain
-    // tergantung kategori). Best-effort — lihat catatan desain di
-    // services/journalService.js.
-    try {
-      const movements = await cashRegisterModel.findMovementsByShift(shift.id);
-      const latest = movements[0];
-      if (latest)
-        await journalService.postCashMovementJournal(latest, shift.shift_code);
-    } catch (journalError) {
-      console.error(
-        "Gagal posting jurnal pergerakan kas:",
-        journalError.message,
-      );
-    }
 
     const updated = await cashRegisterModel.findShiftById(shift.id);
     return buildShiftSummary(updated);
@@ -213,7 +214,10 @@ const cashRegisterService = {
     const physical = round2(closing_balance_physical);
     const difference = round2(physical - summary.expected_balance);
 
-    await cashRegisterModel.closeShift(id, {
+    // Tutup sesi + posting jurnal selisih (jika ada) terjadi dalam SATU DB
+    // transaction di cashRegisterModel.closeShift — kalau jurnal gagal,
+    // penutupan sesi ini ikut rollback (tidak lagi best-effort).
+    const closed = await cashRegisterModel.closeShift(id, {
       closingBalanceSystem: summary.expected_balance,
       closingBalancePhysical: physical,
       difference,
@@ -224,19 +228,6 @@ const cashRegisterService = {
       closedBy: closed_by,
       occurredAt: toLocalDatetime(),
     });
-
-    const closed = await cashRegisterModel.findShiftById(id);
-
-    // Posting jurnal otomatis untuk selisih kas (jika ada). Best-effort —
-    // lihat catatan desain di services/journalService.js.
-    try {
-      await journalService.postCashShiftCloseJournal(closed);
-    } catch (journalError) {
-      console.error(
-        "Gagal posting jurnal selisih tutup kas:",
-        journalError.message,
-      );
-    }
 
     return buildShiftSummary(closed);
   },

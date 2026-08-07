@@ -19,6 +19,18 @@ exports.getTransactionById = asyncHandler(async (req, res) => {
   res.json({ success: true, data: detail });
 });
 
+exports.voidTransaction = asyncHandler(async (req, res) => {
+  const result = await transactionService.voidTransaction(req.params.id, {
+    reason: req.body.reason,
+    voided_by: req.user?.name || req.user?.username,
+  });
+  res.json({
+    success: true,
+    data: result,
+    message: "Transaksi berhasil dibatalkan",
+  });
+});
+
 exports.getSalesReport = asyncHandler(async (req, res) => {
   const report = await transactionService.salesReport(req.query);
   res.json({ success: true, data: report });

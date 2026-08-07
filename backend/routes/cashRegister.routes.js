@@ -5,8 +5,10 @@ const router = express.Router();
 const cashRegisterController = require("../controllers/cashRegisterController");
 const { authorize } = require("../middleware/auth");
 
-// Buka/tutup kas & catat pemasukan/pengeluaran (fitur "Biaya" di menu kasir)
-// tetap terbuka untuk kasir maupun admin.
+// Buka/tutup kas & cash in/out khusus kasir — admin sengaja TIDAK diizinkan
+// akses "Kas Berjalan" sama sekali (kas kecil adalah tanggung jawab kasir
+// yang sedang bertugas; admin hanya melihat tab Riwayat Tutup Kas & rekap,
+// tidak ikut pegang atau mengubah shift kas harian).
 router.get(
   "/cash-register/cash-out-categories",
   cashRegisterController.getCashOutCategories,
@@ -17,12 +19,29 @@ router.get(
 );
 
 router.get("/cash-register/active", cashRegisterController.getActiveShift);
-router.post("/cash-register/open", cashRegisterController.openShift);
-router.post("/cash-register/:id/close", cashRegisterController.closeShift);
+router.post(
+  "/cash-register/open",
+  authorize("cashier"),
+  cashRegisterController.openShift,
+);
+router.post(
+  "/cash-register/:id/close",
+  authorize("cashier"),
+  cashRegisterController.closeShift,
+);
 
-router.post("/cash-register/movements", cashRegisterController.createMovement);
+// Cash in/out (fitur "Biaya") — khusus kasir yang sedang memegang shift.
+// Admin TIDAK diizinkan akses "Kas Berjalan" sama sekali (hanya boleh
+// melihat Riwayat Tutup Kas), jadi endpoint ini juga dibatasi ke role
+// kasir, bukan cuma disembunyikan di UI.
+router.post(
+  "/cash-register/movements",
+  authorize("cashier"),
+  cashRegisterController.createMovement,
+);
 router.delete(
   "/cash-register/movements/:id",
+  authorize("cashier"),
   cashRegisterController.deleteMovement,
 );
 

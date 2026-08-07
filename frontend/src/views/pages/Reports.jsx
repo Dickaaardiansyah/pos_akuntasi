@@ -190,9 +190,15 @@ function buildExportPayload(r) {
       title: "Laporan Penjualan",
       periodLabel: `${formatDate(r.startDate)} – ${formatDate(r.endDate)}`,
       columns: [
-        { key: "name", label: "Produk" }, { key: "total_qty", label: "Qty" }, { key: "total_revenue", label: "Pendapatan" },
+        { key: "name", label: "Produk" }, { key: "total_qty_sold", label: "Qty Jual" },
+        { key: "total_qty_base", label: "Qty Dasar" }, { key: "total_revenue", label: "Pendapatan" },
       ],
-      rows: (r.sortedSalesTopProducts || []).map((p) => ({ name: p.name, total_qty: formatQty(p.total_qty), total_revenue: formatRupiah(p.total_revenue) })),
+      rows: (r.sortedSalesTopProducts || []).map((p) => ({
+        name: p.name,
+        total_qty_sold: `${formatQty(p.total_qty_sold)}×`,
+        total_qty_base: `${formatQty(p.total_qty_base)}${p.base_unit ? ` ${p.base_unit}` : ""}`,
+        total_revenue: formatRupiah(p.total_revenue),
+      })),
       summary: [
         { label: "Total Pendapatan", value: formatRupiah(s.total_revenue || 0) },
         { label: "Total Transaksi", value: s.total_transactions || 0 },
@@ -233,12 +239,15 @@ function buildExportPayload(r) {
       title: "Laporan Laba per Produk",
       periodLabel: `${formatDate(r.profitStartDate)} – ${formatDate(r.profitEndDate)}`,
       columns: [
-        { key: "name", label: "Produk" }, { key: "total_qty", label: "Qty" },
+        { key: "name", label: "Produk" }, { key: "total_qty_sold", label: "Qty Jual" },
+        { key: "total_qty_base", label: "Qty Dasar" },
         { key: "total_revenue", label: "Pendapatan" }, { key: "total_cogs", label: "HPP" },
         { key: "total_profit", label: "Laba" }, { key: "margin_percent", label: "Margin" },
       ],
       rows: (r.sortedProfitProducts || []).map((p) => ({
-        name: p.name, total_qty: formatQty(p.total_qty),
+        name: p.name,
+        total_qty_sold: `${formatQty(p.total_qty_sold)}×`,
+        total_qty_base: `${formatQty(p.total_qty_base)}${p.base_unit ? ` ${p.base_unit}` : ""}`,
         total_revenue: formatRupiah(p.total_revenue), total_cogs: formatRupiah(p.total_cogs),
         total_profit: formatRupiah(p.total_profit), margin_percent: `${p.margin_percent.toFixed(1)}%`,
       })),
@@ -340,10 +349,15 @@ function PenjualanContent({ r }) {
           </div>
           <div className="table-container">
             <table>
-              <thead><tr><th>Produk</th><th>Qty</th><th>Pendapatan</th></tr></thead>
+              <thead><tr><th>Produk</th><th>Qty Jual</th><th>Qty Dasar</th><th>Pendapatan</th></tr></thead>
               <tbody>
                 {r.sortedSalesTopProducts.map((p, i) => (
-                  <tr key={i}><td>{p.name}</td><td>{formatQty(p.total_qty)}</td><td className="font-mono">{formatRupiah(p.total_revenue)}</td></tr>
+                  <tr key={i}>
+                    <td>{p.name}</td>
+                    <td className="text-muted">{formatQty(p.total_qty_sold)}×</td>
+                    <td>{formatQty(p.total_qty_base)}{p.base_unit ? ` ${p.base_unit}` : ""}</td>
+                    <td className="font-mono">{formatRupiah(p.total_revenue)}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -353,10 +367,10 @@ function PenjualanContent({ r }) {
           <div className="chart-card__title">Pendapatan per Kategori</div>
           <div className="table-container">
             <table>
-              <thead><tr><th>Kategori</th><th>Qty</th><th>Pendapatan</th></tr></thead>
+              <thead><tr><th>Kategori</th><th>Qty Jual</th><th>Pendapatan</th></tr></thead>
               <tbody>
                 {rep.categoryRevenue.map((c, i) => (
-                  <tr key={i}><td>{c.category}</td><td>{formatQty(c.qty)}</td><td className="font-mono">{formatRupiah(c.revenue)}</td></tr>
+                  <tr key={i}><td>{c.category}</td><td>{formatQty(c.qty_sold)}×</td><td className="font-mono">{formatRupiah(c.revenue)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -470,7 +484,7 @@ function LabaProdukContent({ r }) {
             <table>
               <thead>
                 <tr>
-                  <th>Produk</th><th>Kategori</th><th>Qty Terjual</th>
+                  <th>Produk</th><th>Kategori</th><th>Qty Jual</th><th>Qty Dasar</th>
                   <th>Pendapatan</th><th>HPP</th><th>Laba</th><th>Margin</th>
                 </tr>
               </thead>
@@ -479,7 +493,8 @@ function LabaProdukContent({ r }) {
                   <tr key={p.product_id}>
                     <td>{p.name}</td>
                     <td className="text-sm text-muted">{p.category}</td>
-                    <td>{formatQty(p.total_qty)}</td>
+                    <td className="text-muted">{formatQty(p.total_qty_sold)}×</td>
+                    <td>{formatQty(p.total_qty_base)}{p.base_unit ? ` ${p.base_unit}` : ""}</td>
                     <td className="font-mono">{formatRupiah(p.total_revenue)}</td>
                     <td className="font-mono text-muted">{formatRupiah(p.total_cogs)}</td>
                     <td className={`font-mono ${p.total_profit < 0 ? "text-danger" : "text-success"}`}>{formatRupiah(p.total_profit)}</td>
@@ -608,8 +623,8 @@ function BarangExpiredContent({ r }) {
                       <td>{it.product_name}</td>
                       <td className="font-mono text-sm">{it.purchase_code}</td>
                       <td className="text-sm">{formatDate(it.purchase_date)}</td>
-                      <td>{it.quantity} {it.unit}</td>
-                      <td>{it.current_stock ?? "-"} {it.unit}</td>
+                      <td>{formatQty(it.quantity)} {it.unit}</td>
+                      <td>{it.current_stock != null ? `${formatQty(it.current_stock)} ${it.unit}` : "-"}</td>
                       <td className="text-sm">{formatDate(it.expiry_date)}</td>
                       <td className={it.days_left < 0 ? "text-danger" : it.days_left <= rep.thresholdDays ? "text-warning" : ""}>
                         {it.days_left < 0 ? `${Math.abs(it.days_left)} hari lalu` : `${it.days_left} hari`}

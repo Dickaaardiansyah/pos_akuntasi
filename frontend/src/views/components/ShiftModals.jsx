@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { X, Delete, Lock, CheckCircle2 } from "lucide-react";
 import { formatRupiah } from "../../utils/format";
-import { AlertBanner } from "./UI";
+import { AlertBanner, RupiahInput } from "./UI";
 
 // ─── Buka Kas — input modal awal lewat keypad, mirip aplikasi kasir POS ────
 export function OpenShiftModal({ opening, onSubmit, onClose }) {
@@ -98,7 +98,7 @@ export function CloseShiftModal({ shift, closing, onSubmit, onClose }) {
           <div className="divider" />
           <div className="form-group">
             <label className="form-label">Hasil Hitung Kas Fisik (Rp)</label>
-            <input type="number" className="form-input" placeholder="Hitung uang tunai di laci" value={physical} onChange={(e) => setPhysical(e.target.value)} autoFocus />
+            <RupiahInput placeholder="Hitung uang tunai di laci" value={physical} onChange={(v) => setPhysical(v)} autoFocus />
           </div>
           {previewDifference !== null && (
             <div className={`statement-row ${previewDifference === 0 ? "" : previewDifference > 0 ? "statement-row--positive" : "statement-row--negative"}`}>

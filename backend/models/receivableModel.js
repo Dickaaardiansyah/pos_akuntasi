@@ -13,6 +13,7 @@ const {
   transaction,
   safeInt,
 } = require("../config/database");
+const journalService = require("../services/journalService");
 
 const receivableModel = {
   create({
@@ -65,7 +66,8 @@ const receivableModel = {
       params.push(`%${search}%`, `%${search}%`);
     }
     if (overdueOnly) {
-      where += " AND r.status != 'lunas' AND r.due_date < CURDATE()";
+      where +=
+        " AND r.status NOT IN ('lunas','dibatalkan') AND r.due_date < CURDATE()";
     }
 
     const listSql = `SELECT r.* FROM receivables r ${where} ORDER BY r.due_date ASC, r.created_at DESC`;
@@ -103,13 +105,18 @@ const receivableModel = {
   },
 
   // ─── Pembayaran ──────────────────────────────────────────────────────────
+  // `receivable` adalah record piutang penuh (hasil findById) — dipakai
+  // untuk posting jurnal pembayaran (Dr Kas/Bank, Cr Piutang Usaha) di
+  // dalam transaksi DB yang sama, supaya kalau jurnal gagal, insert
+  // pembayaran & update paid_amount/status di atas ikut rollback.
   async addPayment(
-    receivableId,
+    receivable,
     { amount, paymentDate, paymentMethod, notes, recordedBy },
     newPaidAmount,
     newStatus,
   ) {
     return transaction(async (conn) => {
+      const receivableId = receivable.id;
       const [payResult] = await conn.execute(
         `INSERT INTO receivable_payments (receivable_id, amount, payment_date, payment_method, notes, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -126,6 +133,18 @@ const receivableModel = {
         "UPDATE receivables SET paid_amount = ?, status = ? WHERE id = ?",
         [newPaidAmount, newStatus, receivableId],
       );
+
+      await journalService.postReceivablePaymentJournal(
+        {
+          amount,
+          payment_date: paymentDate,
+          payment_method: paymentMethod,
+          recorded_by: recordedBy,
+        },
+        receivable,
+        conn,
+      );
+
       return payResult.insertId;
     });
   },
@@ -147,7 +166,7 @@ const receivableModel = {
               SUM(r.amount - r.paid_amount) AS total_sisa,
               MIN(r.due_date) AS jatuh_tempo_terdekat
        FROM receivables r
-       WHERE r.status != 'lunas'
+       WHERE r.status NOT IN ('lunas','dibatalkan')
        GROUP BY r.customer_id, r.customer_name
        ORDER BY total_sisa DESC`,
     );
@@ -167,7 +186,7 @@ const receivableModel = {
                 ELSE '90+'
               END AS bucket
        FROM receivables r
-       WHERE r.status != 'lunas'
+       WHERE r.status NOT IN ('lunas','dibatalkan')
        ORDER BY hari_terlambat DESC`,
     );
   },
@@ -207,7 +226,7 @@ const receivableModel = {
          COALESCE(SUM(amount - paid_amount), 0) AS total_piutang,
          COALESCE(SUM(CASE WHEN due_date < CURDATE() THEN amount - paid_amount ELSE 0 END), 0) AS total_jatuh_tempo,
          COUNT(CASE WHEN due_date < CURDATE() THEN 1 END) AS jumlah_jatuh_tempo
-       FROM receivables WHERE status != 'lunas'`,
+       FROM receivables WHERE status NOT IN ('lunas','dibatalkan')`,
     );
   },
 };

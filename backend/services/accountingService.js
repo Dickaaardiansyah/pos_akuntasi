@@ -13,7 +13,6 @@ const productModel = require("../models/productModel");
 const settingModel = require("../models/settingModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { defaultDateRange } = require("./transactionService");
-const journalService = require("./journalService");
 
 const EXPENSE_CATEGORIES = [
   { id: "sewa", label: "Sewa Tempat" },
@@ -171,25 +170,16 @@ const accountingService = {
     if (Number(amount) <= 0)
       throw new ValidationError("Jumlah biaya harus lebih dari 0");
 
-    const result = await accountingModel.createExpense({
+    // Insert biaya + posting jurnal terjadi dalam SATU DB transaction di
+    // accountingModel.createExpense — kalau jurnal gagal, biaya ini ikut
+    // rollback (tidak lagi best-effort).
+    const expense = await accountingModel.createExpense({
       expenseDate: expense_date,
       category,
       description,
       amount,
       recordedBy: payload.recorded_by,
     });
-    const expense = await accountingModel.findExpenseById(result.insertId);
-
-    // Posting jurnal otomatis (Dr Beban sesuai kategori, Cr Kas). Best-effort
-    // — lihat catatan desain di services/journalService.js.
-    try {
-      await journalService.postExpenseJournal(expense);
-    } catch (journalError) {
-      console.error(
-        "Gagal posting jurnal biaya operasional:",
-        journalError.message,
-      );
-    }
 
     return expense;
   },

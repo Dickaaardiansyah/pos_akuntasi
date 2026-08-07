@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from "react";
 import { X, AlertTriangle, CheckCircle, Info, Search, Plus } from "lucide-react";
+import { formatRupiahInput, parseRupiahInput } from "../../utils/format";
 
 export function Spinner({ size = 20, tone = "accent" }) {
   return <div className={`ui-spinner ui-spinner--${tone}`} style={{ width: size, height: size }} />;
@@ -18,6 +19,32 @@ export function PageLoader({ text = "Memuat..." }) {
       <Spinner size={32} />
       <div className="ui-page-loader__text">{text}</div>
     </div>
+  );
+}
+
+/**
+ * Input uang generik: tampil terformat ala Rupiah saat mengetik ("5.000"),
+ * tapi meneruskan nilai NUMBER (atau "" kalau kosong) lewat onChange — jadi
+ * pemanggil tidak perlu peduli parsing/format sendiri. Dipakai di semua
+ * field nominal (diskon, pembayaran, harga beli, piutang/hutang, jurnal,
+ * beban, kas kecil, dll.) supaya konsisten di seluruh aplikasi.
+ *
+ * onChange menerima (value: number | "") — bukan event — supaya drop-in
+ * ganti dari <input type="number" ... onChange={(e) => setX(e.target.value)} />
+ * cukup jadi <RupiahInput ... onChange={(v) => setX(v)} />.
+ */
+export function RupiahInput({ value, onChange, className = "form-input", placeholder = "0", ...props }) {
+  const display = value === "" || value === null || value === undefined ? "" : formatRupiahInput(value);
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      className={className}
+      placeholder={placeholder}
+      value={display}
+      onChange={(e) => onChange(e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
+      {...props}
+    />
   );
 }
 
@@ -58,7 +85,7 @@ export function ConfirmDialog({ title, message, onConfirm, onCancel, danger = fa
   );
 }
 
-export function StatCard({ icon: Icon, tone = "blue", label, value, change, changeTone = "neutral", onClick }) {
+export function StatCard({ icon: Icon, tone = "blue", label, value, change, changeTone = "neutral", valueTone, onClick, tooltip }) {
   const clickable = typeof onClick === "function";
   return (
     <div
@@ -73,8 +100,18 @@ export function StatCard({ icon: Icon, tone = "blue", label, value, change, chan
         <Icon size={20} />
       </div>
       <div className="stat-info">
-        <div className="label">{label}</div>
-        <div className="value">{value}</div>
+        <div className="label">
+          {label}
+          {tooltip && (
+            <Info
+              size={12}
+              className="stat-info__tooltip-icon"
+              title={tooltip}
+              aria-label={tooltip}
+            />
+          )}
+        </div>
+        <div className={`value${valueTone ? ` value--${valueTone}` : ""}`}>{value}</div>
         {change && <div className={`change change--${changeTone}`}>{change}</div>}
       </div>
     </div>

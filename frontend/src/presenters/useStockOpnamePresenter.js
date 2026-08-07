@@ -91,6 +91,7 @@ export function useStockOpnameFormPresenter(onSuccess) {
   function addItem(product) {
     setItems((prev) => {
       if (prev.some((i) => i.product_id === product.id)) return prev;
+      const stock = parseFloat(product.stock) || 0;
       return [
         ...prev,
         {
@@ -98,9 +99,9 @@ export function useStockOpnameFormPresenter(onSuccess) {
           product_name: product.name,
           barcode: product.barcode,
           unit: product.unit || "pcs",
-          system_stock: product.stock,
+          system_stock: stock,
           cost_price: product.cost_price || 0,
-          physical_stock: product.stock,
+          physical_stock: stock,
           notes: "",
         },
       ];
@@ -112,16 +113,19 @@ export function useStockOpnameFormPresenter(onSuccess) {
       const existingIds = new Set(prev.map((i) => i.product_id));
       const additions = visibleProducts
         .filter((p) => !existingIds.has(p.id))
-        .map((p) => ({
-          product_id: p.id,
-          product_name: p.name,
-          barcode: p.barcode,
-          unit: p.unit || "pcs",
-          system_stock: p.stock,
-          cost_price: p.cost_price || 0,
-          physical_stock: p.stock,
-          notes: "",
-        }));
+        .map((p) => {
+          const stock = parseFloat(p.stock) || 0;
+          return {
+            product_id: p.id,
+            product_name: p.name,
+            barcode: p.barcode,
+            unit: p.unit || "pcs",
+            system_stock: stock,
+            cost_price: p.cost_price || 0,
+            physical_stock: stock,
+            notes: "",
+          };
+        });
       return [...prev, ...additions];
     });
   }
@@ -140,12 +144,14 @@ export function useStockOpnameFormPresenter(onSuccess) {
 
   const itemsWithDiff = items.map((i) => {
     const physical =
-      i.physical_stock === "" ? 0 : parseInt(i.physical_stock) || 0;
-    const difference = physical - i.system_stock;
+      i.physical_stock === "" ? 0 : parseFloat(i.physical_stock) || 0;
+    const difference = Number((physical - i.system_stock).toFixed(3));
     return {
       ...i,
       difference,
-      difference_value: difference * parseFloat(i.cost_price || 0),
+      difference_value: Number(
+        (difference * parseFloat(i.cost_price || 0)).toFixed(2),
+      ),
     };
   });
 
@@ -175,7 +181,7 @@ export function useStockOpnameFormPresenter(onSuccess) {
         items: itemsWithDiff.map((i) => ({
           product_id: i.product_id,
           physical_stock:
-            i.physical_stock === "" ? 0 : parseInt(i.physical_stock),
+            i.physical_stock === "" ? 0 : parseFloat(i.physical_stock),
           notes: i.notes,
         })),
       });

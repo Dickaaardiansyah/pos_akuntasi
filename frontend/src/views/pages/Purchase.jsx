@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Plus, Trash2, Eye, X, Truck, Paperclip, FileText } from "lucide-react";
 import { usePurchasePresenter, usePurchaseFormPresenter } from "../../presenters/usePurchasePresenter";
 import { purchaseModel } from "../../models/purchaseModel";
-import { PageLoader, EmptyState, SearchInput, Pagination, Badge } from "../components/UI";
-import { formatRupiah, formatDate } from "../../utils/format";
+import { PageLoader, EmptyState, SearchInput, Pagination, Badge, RupiahInput } from "../components/UI";
+import { formatRupiah, formatDate, formatQty } from "../../utils/format";
 import toast from "react-hot-toast";
 
 const TABS = [
@@ -88,7 +88,7 @@ export default function Purchase() {
               <div className="divider" />
               {pu.selected.items?.map((item) => (
                 <div key={item.id} className="statement-row">
-                  <span>{item.product_name} x{item.quantity}</span>
+                  <span>{item.product_name} x{formatQty(item.quantity)}</span>
                   <span className="statement-value">{formatRupiah(item.subtotal_cost)}</span>
                 </div>
               ))}
@@ -118,7 +118,7 @@ function PurchaseList({ pu }) {
                 <td className="font-mono text-xs">{p.purchase_code}</td>
                 <td className="text-sm">{formatDate(p.purchase_date)}</td>
                 <td>{p.supplier_name || p.supplier_name_ref || "-"}</td>
-                <td>{p.total_qty}</td>
+                <td>{formatQty(p.total_qty)}</td>
                 <td className="font-mono font-bold">{formatRupiah(p.total_cost)}</td>
                 <td>
                   {p.payment_method === "kredit" ? (
@@ -177,7 +177,7 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
             <div key={p.id} className="cart-item" style={{ cursor: "pointer" }} onClick={() => f.addItem(p)}>
               <div style={{ flex: 1 }}>
                 <div className="cart-item-name">{p.name}</div>
-                <div className="cart-item-price">Modal: {formatRupiah(p.cost_price)} • Stok: {p.stock} {p.unit}</div>
+                <div className="cart-item-price">Modal: {formatRupiah(p.cost_price)} • Stok: {formatQty(p.stock)} {p.unit}</div>
               </div>
               <Plus size={16} />
             </div>
@@ -236,28 +236,62 @@ function NewPurchaseForm({ products, suppliers, onSuccess }) {
         {f.items.length === 0 ? (
           <div className="text-sm text-muted">Belum ada produk dipilih</div>
         ) : (
-          f.items.map((item) => (
-            <div key={item.product_id} className="purchase-item-row">
-              <div style={{ flex: 1, width: "100%" }}>
-                <div className="cart-item-name">{item.product_name}</div>
-                <div className="purchase-item-fields">
-                  <div className="purchase-item-field">
-                    <label>Qty</label>
-                    <input type="number" className="form-input" value={item.quantity} onChange={(e) => f.updateItem(item.product_id, "quantity", e.target.value)} />
+          f.items.map((item) => {
+            const hasPackaging = item.additional_units?.length > 0;
+            const conv = f.conversionOf(item);
+            const baseQty = f.baseQtyOf(item);
+            const purchaseUnitLabel = item.purchase_unit_id
+              ? item.additional_units.find((u) => String(u.unit_id) === String(item.purchase_unit_id))?.unit_name
+              : item.base_unit;
+            return (
+              <div key={item.product_id} className="purchase-item-row">
+                <div style={{ flex: 1, width: "100%" }}>
+                  <div className="cart-item-name">{item.product_name}</div>
+                  <div className="purchase-item-fields">
+                    {hasPackaging && (
+                      <div className="purchase-item-field">
+                        <label>Satuan Beli</label>
+                        <select
+                          className="form-select"
+                          value={item.purchase_unit_id}
+                          onChange={(e) => f.updatePurchaseUnit(item.product_id, e.target.value)}
+                        >
+                          <option value="">{item.base_unit} (satuan dasar)</option>
+                          {item.additional_units.map((u) => (
+                            <option key={u.unit_id} value={u.unit_id}>
+                              {u.unit_name} (1 = {u.conversion_qty} {item.base_unit})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="purchase-item-field">
+                      <label>Qty {hasPackaging ? `(${purchaseUnitLabel})` : ""}</label>
+                      <input
+                        type="number" step="0.001" min="0" className="form-input"
+                        value={item.purchase_qty}
+                        onChange={(e) => f.updateItem(item.product_id, "purchase_qty", e.target.value)}
+                      />
+                    </div>
+                    <div className="purchase-item-field">
+                      <label>Harga Modal / {purchaseUnitLabel}</label>
+                      <RupiahInput value={item.unit_cost} onChange={(v) => f.updateItem(item.product_id, "unit_cost", v)} />
+                    </div>
+                    <div className="purchase-item-field">
+                      <label>Kadaluarsa</label>
+                      <input type="date" className="form-input" value={item.expiry_date || ""} onChange={(e) => f.updateItem(item.product_id, "expiry_date", e.target.value)} />
+                    </div>
                   </div>
-                  <div className="purchase-item-field">
-                    <label>Harga Modal</label>
-                    <input type="number" className="form-input" value={item.unit_cost} onChange={(e) => f.updateItem(item.product_id, "unit_cost", e.target.value)} />
-                  </div>
-                  <div className="purchase-item-field">
-                    <label>Kadaluarsa</label>
-                    <input type="date" className="form-input" value={item.expiry_date || ""} onChange={(e) => f.updateItem(item.product_id, "expiry_date", e.target.value)} />
-                  </div>
+                  {conv !== 1 && (
+                    <div className="text-xs text-muted mt-1">
+                      = {formatQty(baseQty)} {item.base_unit} ditambahkan ke stok
+                    </div>
+                  )}
                 </div>
+                <button className="btn btn-ghost btn-icon btn-sm" onClick={() => f.removeItem(item.product_id)}><Trash2 size={14} /></button>
               </div>
-              <button className="btn btn-ghost btn-icon btn-sm" onClick={() => f.removeItem(item.product_id)}><Trash2 size={14} /></button>
-            </div>
-          ))
+            );
+          })
         )}
 
         <div className="divider" />

@@ -5,6 +5,7 @@
 // tetap akurat walau harga modal produk berubah di kemudian hari.
 // ─────────────────────────────────────────────────────────────────────────────
 const { query, queryOne, transaction, safeInt } = require("../config/database");
+const journalService = require("../services/journalService");
 
 // Menentukan harga satuan yang benar-benar dipakai untuk suatu item: OTOMATIS
 // berdasarkan jumlah beli dibanding min_qty_wholesale produk — bukan lagi
@@ -177,8 +178,10 @@ const transactionModel = {
         const product = productCache[pid];
         const stock = Number(product.stock);
         if (stock < need - 0.0005) {
+          const needClean = Math.round(need * 1000) / 1000;
+          const stockClean = Math.round(stock * 1000) / 1000;
           throw new Error(
-            `Stok ${product.name} tidak mencukupi. Butuh ${need} ${product.unit || ""}, tersedia: ${stock}`,
+            `Stok ${product.name} tidak mencukupi. Butuh ${needClean} ${product.unit || ""}, tersedia: ${stockClean}`,
           );
         }
       }
@@ -360,7 +363,7 @@ const transactionModel = {
         };
       }
 
-      return {
+      const sale = {
         id: transactionId,
         transaction_code: transactionCode,
         total_amount: totalAmount,
@@ -379,6 +382,16 @@ const transactionModel = {
         created_at: occurredAt,
         items: insertedItems,
       };
+
+      // Posting jurnal otomatis (Dr Kas/Bank + Diskon, Cr Penjualan; Dr HPP,
+      // Cr Persediaan) — dijalankan di koneksi transaksi (conn) yang sama
+      // dengan insert penjualan/stok/piutang di atas. Kalau ini gagal
+      // (mis. akun sistem hilang, jurnal tidak balance), seluruh transaksi
+      // ikut di-rollback oleh transaction() — tidak ada lagi kasus checkout
+      // sukses tapi jurnalnya hilang.
+      await journalService.postSaleJournal(sale, conn);
+
+      return sale;
     });
   },
 
@@ -388,10 +401,18 @@ const transactionModel = {
   // biasa. Transaksi tetap tersimpan penuh di tabel `transactions` (stok,
   // jurnal, dsb tetap jalan seperti biasa) — hanya query LIST ini yang
   // menyaringnya keluar.
-  findAll({ startDate, endDate, paymentMethod, limit, offset }) {
-    let where =
-      "WHERE t.status = 'completed' AND t.payment_method != 'open_bill'";
+  // `status` default tetap 'completed' (perilaku lama, dipakai semua laporan
+  // & dashboard) — kirim status = 'cancelled' atau 'all' dari Riwayat
+  // Transaksi kalau admin ingin melihat/mengaudit transaksi yang dibatalkan.
+  findAll({ startDate, endDate, paymentMethod, status, limit, offset }) {
+    let where = "WHERE t.payment_method != 'open_bill'";
     const params = [];
+    if (!status || status === "completed") {
+      where += " AND t.status = 'completed'";
+    } else if (status !== "all") {
+      where += " AND t.status = ?";
+      params.push(status);
+    }
     if (startDate) {
       where += " AND DATE(t.created_at) >= ?";
       params.push(startDate);
@@ -436,6 +457,131 @@ const transactionModel = {
     );
   },
 
+  // ─── Batal (Void) Transaksi ─────────────────────────────────────────────
+  // Kebalikan dari createSale(): dalam SATU DB transaction yang sama —
+  //   1) kunci baris transaksi (FOR UPDATE) & pastikan masih 'completed'
+  //      (mencegah dua permintaan void nyaris bersamaan diproses dobel),
+  //   2) kembalikan stok setiap item + catat stock_history type 'in',
+  //   3) kalau Open Bill: batalkan piutang terkait (status → 'dibatalkan'),
+  //   4) posting jurnal KOREKSI pembalik (lihat journalService.postVoidSaleJournal
+  //      — jurnal penjualan asli TIDAK dihapus, tetap jadi jejak audit),
+  //   5) tandai transaksi 'cancelled' + isi voided_at/voided_by/void_reason.
+  // Kalau salah satu langkah gagal, semuanya rollback bersama — tidak ada
+  // lagi kondisi stok sudah balik tapi jurnal/piutang belum, atau sebaliknya.
+  //
+  // Catatan scope (sengaja dibatasi untuk versi pertama fitur ini):
+  //   • Piutang Open Bill yang SUDAH dicicil melebihi DP awal saat checkout
+  //     tidak bisa di-void otomatis — harus ditangani manual dulu (mis.
+  //     refund cicilan lewat modul Piutang), karena sistem tidak tahu cara
+  //     mengembalikan uang tunai yang sudah diterima dari pelanggan.
+  async voidTransaction(id, { reason, voidedBy }) {
+    return transaction(async (conn) => {
+      const [rows] = await conn.execute(
+        "SELECT * FROM transactions WHERE id = ? FOR UPDATE",
+        [id],
+      );
+      const tx = rows[0];
+      if (!tx) throw new Error("Transaksi tidak ditemukan");
+      if (tx.status === "cancelled")
+        throw new Error("Transaksi ini sudah dibatalkan sebelumnya");
+      if (tx.status !== "completed")
+        throw new Error(
+          `Transaksi berstatus '${tx.status}' tidak dapat dibatalkan`,
+        );
+
+      const [items] = await conn.execute(
+        "SELECT * FROM transaction_items WHERE transaction_id = ?",
+        [id],
+      );
+
+      // 2) Kembalikan stok tiap item — qty_in_base = quantity × conversion_qty,
+      // simetris dengan pengurangan stok saat checkout (lihat createSale()).
+      for (const item of items) {
+        const [productRows] = await conn.execute(
+          "SELECT id, stock FROM products WHERE id = ? FOR UPDATE",
+          [item.product_id],
+        );
+        const product = productRows[0];
+        if (!product) continue; // produk mungkin sudah dihapus — lewati, jangan gagalkan seluruh void
+
+        const qtyInBase =
+          Number(item.quantity) * (Number(item.conversion_qty) || 1);
+        const prevStock = Number(product.stock);
+        const newStock = Math.round((prevStock + qtyInBase) * 1000) / 1000;
+
+        await conn.execute("UPDATE products SET stock = ? WHERE id = ?", [
+          newStock,
+          product.id,
+        ]);
+
+        await conn.execute(
+          `INSERT INTO stock_history (product_id, type, quantity, previous_stock, new_stock, reference, notes, created_by)
+           VALUES (?, 'in', ?, ?, ?, ?, ?, ?)`,
+          [
+            product.id,
+            qtyInBase,
+            prevStock,
+            newStock,
+            tx.transaction_code,
+            `Retur — pembatalan transaksi ${tx.transaction_code}${reason ? `: ${reason}` : ""}`,
+            voidedBy || "Admin",
+          ],
+        );
+      }
+
+      // 3) Open Bill → batalkan piutang terkait (kalau ada dan belum dicicil
+      // lebih dari DP awal).
+      const [receivableRows] = await conn.execute(
+        "SELECT * FROM receivables WHERE transaction_id = ? FOR UPDATE",
+        [id],
+      );
+      const receivable = receivableRows[0];
+      if (receivable) {
+        if (
+          receivable.status === "lunas" ||
+          receivable.status === "dibatalkan"
+        ) {
+          // Piutang sudah lunas (dibayar penuh via cicilan) atau sudah
+          // dibatalkan sebelumnya — di luar cakupan void otomatis.
+          throw new Error(
+            "Piutang Open Bill dari transaksi ini sudah lunas/dibatalkan — tidak dapat divoid otomatis, tangani manual lewat modul Piutang",
+          );
+        }
+        if (Number(receivable.paid_amount) > Number(tx.payment_amount)) {
+          throw new Error(
+            "Piutang Open Bill sudah menerima pembayaran cicilan tambahan setelah transaksi ini — batalkan/refund cicilan tersebut dulu lewat modul Piutang sebelum void",
+          );
+        }
+        await conn.execute(
+          "UPDATE receivables SET status = 'dibatalkan' WHERE id = ?",
+          [receivable.id],
+        );
+      }
+
+      // 4) Jurnal koreksi pembalik — dijalankan di koneksi transaksi yang
+      // sama, sehingga kalau gagal (mis. jurnal tidak balance), seluruh
+      // pembatalan (stok, piutang) ikut rollback.
+      const txWithItems = { ...tx, items, voided_by: voidedBy || "Admin" };
+      await journalService.postVoidSaleJournal(txWithItems, reason, conn);
+
+      // 5) Tandai transaksi dibatalkan.
+      await conn.execute(
+        `UPDATE transactions
+           SET status = 'cancelled', voided_at = NOW(), voided_by = ?, void_reason = ?
+         WHERE id = ?`,
+        [voidedBy || "Admin", reason || "", id],
+      );
+
+      return {
+        id: tx.id,
+        transaction_code: tx.transaction_code,
+        status: "cancelled",
+        voided_by: voidedBy || "Admin",
+        void_reason: reason || "",
+      };
+    });
+  },
+
   // ─── Laporan penjualan ──────────────────────────────────────────────────
   salesGroupedByPeriod(period, startDate, endDate) {
     const groupExpr =
@@ -460,10 +606,20 @@ const transactionModel = {
     );
   },
 
+  // total_qty_sold  = SUM(ti.quantity)                    → "berapa kali/baris terjual"
+  //                    (mis. 1× opsi ½kg + 1× opsi ¼kg = 2 baris)
+  // total_qty_base  = SUM(ti.quantity * ti.conversion_qty) → qty dalam satuan dasar produk
+  //                    (mis. 1× ½kg + 1× ¼kg = 0.75 kg) — inilah "Qty" yang benar
+  //                    untuk barang curah/pecahan. conversion_qty default 1 untuk
+  //                    produk selection_type='none', jadi kedua angka sama untuk
+  //                    produk yang tidak pakai opsi satuan.
+  // base_unit       = satuan dasar produk (p.unit), untuk label di laporan.
   topProducts(startDate, endDate, limit = 20) {
     return query(
-      `SELECT p.name, p.barcode, COALESCE(c.name,'Lainnya') AS category,
-              SUM(ti.quantity) AS total_qty, SUM(ti.subtotal) AS total_revenue
+      `SELECT p.name, p.barcode, p.unit AS base_unit, COALESCE(c.name,'Lainnya') AS category,
+              SUM(ti.quantity) AS total_qty_sold,
+              SUM(ti.quantity * ti.conversion_qty) AS total_qty_base,
+              SUM(ti.subtotal) AS total_revenue
        FROM transaction_items ti
        JOIN products p ON ti.product_id = p.id
        LEFT JOIN categories c ON p.category_id = c.id
@@ -474,9 +630,15 @@ const transactionModel = {
     );
   },
 
+  // Catatan: agregasi di sini per KATEGORI, bukan per produk — satu kategori
+  // bisa berisi produk dengan satuan dasar berbeda (mis. "Sembako" = kg & pcs
+  // campur). Menjumlah qty_base lintas satuan berbeda tidak bermakna, jadi
+  // qty di sini sengaja tetap "jumlah baris terjual" (qty_sold), BUKAN qty
+  // dasar seperti topProducts/profitByProduct yang per-produk (satu satuan).
   revenueByCategory(startDate, endDate) {
     return query(
-      `SELECT COALESCE(c.name,'Lainnya') AS category, SUM(ti.subtotal) AS revenue, SUM(ti.quantity) AS qty
+      `SELECT COALESCE(c.name,'Lainnya') AS category, SUM(ti.subtotal) AS revenue,
+              SUM(ti.quantity) AS qty_sold
        FROM transaction_items ti
        JOIN products p ON ti.product_id = p.id
        LEFT JOIN categories c ON p.category_id = c.id
@@ -558,8 +720,10 @@ const transactionModel = {
   // harga modal produk berubah di kemudian hari.
   profitByProduct(startDate, endDate) {
     return query(
-      `SELECT p.id AS product_id, p.name, p.barcode, COALESCE(c.name,'Lainnya') AS category,
-              SUM(ti.quantity) AS total_qty,
+      `SELECT p.id AS product_id, p.name, p.barcode, p.unit AS base_unit,
+              COALESCE(c.name,'Lainnya') AS category,
+              SUM(ti.quantity) AS total_qty_sold,
+              SUM(ti.quantity * ti.conversion_qty) AS total_qty_base,
               SUM(ti.subtotal) AS total_revenue,
               SUM(ti.unit_cost * ti.quantity) AS total_cogs,
               SUM(ti.subtotal) - SUM(ti.unit_cost * ti.quantity) AS total_profit

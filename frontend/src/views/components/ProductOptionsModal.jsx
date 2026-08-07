@@ -161,7 +161,7 @@ export default function ProductOptionsModal({ product, onSelect, onClose }) {
 
                     {showConv && (
                       <div className="product-options-card__conv">
-                        1 {opt.label} = {formatFactor(factor)} {baseUnit}
+                        {opt.label} = {formatFactor(factor)} {baseUnit}
                       </div>
                     )}
 

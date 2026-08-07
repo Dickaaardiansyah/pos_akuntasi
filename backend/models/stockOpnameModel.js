@@ -6,6 +6,7 @@
 // dalam satu transaksi database.
 // ─────────────────────────────────────────────────────────────────────────────
 const { query, queryOne, transaction, safeInt } = require("../config/database");
+const journalService = require("../services/journalService");
 
 const stockOpnameModel = {
   /**
@@ -46,10 +47,16 @@ const stockOpnameModel = {
       for (const item of items) {
         const product = productCache[item.product_id];
         const systemStock = product.stock;
-        const physicalStock = parseInt(item.physical_stock);
-        const difference = physicalStock - systemStock;
-        const differenceValue =
-          difference * parseFloat(product.cost_price || 0);
+        const physicalStock = parseFloat(item.physical_stock);
+        if (isNaN(physicalStock) || physicalStock < 0) {
+          throw new Error(
+            `Stok fisik untuk produk "${product.name}" tidak valid: "${item.physical_stock}"`,
+          );
+        }
+        const difference = Number((physicalStock - systemStock).toFixed(3));
+        const differenceValue = Number(
+          (difference * parseFloat(product.cost_price || 0)).toFixed(2),
+        );
 
         if (difference !== 0) {
           totalItemsSelisih += 1;
@@ -150,7 +157,7 @@ const stockOpnameModel = {
         });
       }
 
-      return {
+      const session = {
         id: sessionId,
         opname_code: opnameCode,
         opname_date: opnameDate,
@@ -163,6 +170,13 @@ const stockOpnameModel = {
         created_at: occurredAt,
         items: insertedItems,
       };
+
+      // Posting jurnal penyesuaian selisih stok (kalau ada) di dalam
+      // transaksi DB yang sama — kalau gagal, penyesuaian stok/stock_history
+      // di atas ikut rollback.
+      await journalService.postStockOpnameJournal(session, conn);
+
+      return session;
     });
   },
 

@@ -1,9 +1,10 @@
 // src/views/pages/Cashier.jsx
 import { useState } from "react";
-import { Search, ScanBarcode, Trash2, Plus, Minus, ShoppingCart, Printer, X, CheckCircle2 } from "lucide-react";
+import { Search, ScanBarcode, Trash2, Plus, Minus, ShoppingCart, Printer, X, CheckCircle2, FileClock } from "lucide-react";
 import { useCashierPresenter, PAYMENT_METHODS } from "../../presenters/useCashierPresenter";
 import { useShift } from "../../context/ShiftContext";
-import { SearchInput, EmptyState, PageLoader } from "../components/UI";
+import { useAuth } from "../../context/AuthContext";
+import { SearchInput, EmptyState, PageLoader, RupiahInput } from "../components/UI";
 import { OpenShiftModal } from "../components/ShiftModals";
 import NoShiftScreen from "../components/NoShiftScreen";
 import ProductOptionsModal from "../components/ProductOptionsModal";
@@ -11,15 +12,19 @@ import { formatRupiah, formatQty } from "../../utils/format";
 
 export default function Cashier() {
   const { shift, loading: shiftLoading, opening, openShift } = useShift();
+  const { isAdmin } = useAuth();
   const [showOpenShift, setShowOpenShift] = useState(false);
 
   // Kasir wajib mulai shift (isi modal awal) dulu sebelum bisa jualan — supaya
   // saldo kas & rekonsiliasi akhir hari selalu punya titik awal yang jelas.
+  // Admin tidak diberi tombol ini sama sekali (lihat NoShiftScreen) karena
+  // buka/tutup kas memang dibatasi khusus akun kasir di backend
+  // (authorize("cashier") pada routes/cashRegister.routes.js).
   if (shiftLoading) return <PageLoader text="Memeriksa status shift..." />;
   if (!shift) {
     return (
       <>
-        <NoShiftScreen onStart={() => setShowOpenShift(true)} />
+        <NoShiftScreen isAdmin={isAdmin} onStart={() => setShowOpenShift(true)} />
         {showOpenShift && (
           <OpenShiftModal opening={opening} onSubmit={openShift} onClose={() => setShowOpenShift(false)} />
         )}
@@ -140,7 +145,7 @@ function CashierPOS() {
                     </div>
                   ) : Number(item.price_wholesale) > 0 ? (
                     <div className="cart-item-wholesale-badge">
-                      Grosir otomatis mulai {item.min_qty_wholesale} {item.unit}
+                      Grosir otomatis mulai {item.min_qty_wholesale} {item.unitLabel || item.unit}
                     </div>
                   ) : null}
                 </div>
@@ -165,9 +170,9 @@ function CashierPOS() {
         <div style={{ padding: 16, borderTop: "1px solid var(--border)" }}>
           <div className="form-group">
             <label className="form-label">Diskon (Rp)</label>
-            <input
-              type="number" className="form-input" value={p.discount || ""}
-              onChange={(e) => p.setDiscount(parseFloat(e.target.value) || 0)} placeholder="0"
+            <RupiahInput
+              value={p.discount || ""}
+              onChange={(v) => p.setDiscount(v || 0)}
             />
           </div>
           <div className="statement-row">
@@ -179,9 +184,20 @@ function CashierPOS() {
           <div className="statement-row statement-row--total">
             <span>Total</span><span className="statement-value">{formatRupiah(p.total)}</span>
           </div>
-          <button className="btn btn-primary btn-lg w-full mt-3" onClick={p.openPaymentModal} disabled={p.cart.length === 0}>
-            Bayar Sekarang
-          </button>
+          <div className="flex gap-2 mt-3">
+            <button className="btn btn-primary btn-lg" style={{ flex: 1 }} onClick={p.openPaymentModal} disabled={p.cart.length === 0}>
+              Bayar Sekarang
+            </button>
+            <button
+              className="btn btn-ghost btn-lg btn-icon"
+              style={{ borderColor: "var(--accent-purple)", color: "var(--accent-purple)" }}
+              onClick={p.openBillShortcut}
+              disabled={p.cart.length === 0}
+              title="Open Bill (bayar nanti / kredit)"
+            >
+              <FileClock size={18} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -231,9 +247,9 @@ function CashierPOS() {
                 <label className="form-label">
                   {p.paymentMethod === "open_bill" ? "Jumlah DP (boleh Rp0)" : "Jumlah Dibayar"}
                 </label>
-                <input
-                  type="number" className="form-input" value={p.paymentAmount}
-                  onChange={(e) => p.setPaymentAmount(e.target.value)}
+                <RupiahInput
+                  value={p.paymentAmount}
+                  onChange={(v) => p.setPaymentAmount(v === "" ? "" : String(v))}
                 />
               </div>
 

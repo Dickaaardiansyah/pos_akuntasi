@@ -14,7 +14,7 @@ import {
   ChevronLeft, FileBarChart2, CalendarClock, CalendarDays, LineChart as LineChartIcon, GitCompareArrows,
 } from "lucide-react";
 import { useLabaRugiPresenter, EMPTY_EXPENSE_FORM } from "../../presenters/useLabaRugiPresenter";
-import { PageLoader, EmptyState, SectionHeader } from "../components/UI";
+import { PageLoader, EmptyState, SectionHeader, RupiahInput } from "../components/UI";
 import { formatRupiah, formatDate } from "../../utils/format";
 import {
   printLabaRugiReport, exportLabaRugiPDF, exportLabaRugiExcel,
@@ -634,7 +634,7 @@ function ExpenseFormModal({ categories, editExpense, onSubmit, onClose }) {
           </div>
           <div className="form-group">
             <label className="form-label">Jumlah (Rp)</label>
-            <input type="number" className="form-input" value={form.amount} onChange={(e) => setField("amount", e.target.value)} />
+            <RupiahInput value={form.amount} onChange={(v) => setField("amount", v)} />
           </div>
         </div>
         <div className="modal-footer">

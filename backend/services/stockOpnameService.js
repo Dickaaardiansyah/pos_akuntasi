@@ -8,7 +8,6 @@
 const stockOpnameModel = require("../models/stockOpnameModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { toLocalDatetime } = require("./transactionService");
-const journalService = require("./journalService");
 
 function generateOpnameCode() {
   const now = new Date();
@@ -42,6 +41,9 @@ const stockOpnameService = {
         throw new ValidationError("Stok fisik tidak boleh negatif");
     }
 
+    // Sesi opname + penyesuaian stok + posting jurnal selisih (jika ada)
+    // semuanya terjadi dalam SATU DB transaction di
+    // stockOpnameModel.createSession — kalau jurnal gagal, semuanya rollback.
     const session = await stockOpnameModel.createSession({
       opnameCode: generateOpnameCode(),
       opnameDate: opname_date,
@@ -50,14 +52,6 @@ const stockOpnameService = {
       items,
       occurredAt: toLocalDatetime(),
     });
-
-    // Posting jurnal otomatis untuk selisih nilai stok (jika ada). Best-effort
-    // — lihat catatan desain di services/journalService.js.
-    try {
-      await journalService.postStockOpnameJournal(session);
-    } catch (journalError) {
-      console.error("Gagal posting jurnal stock opname:", journalError.message);
-    }
 
     return session;
   },

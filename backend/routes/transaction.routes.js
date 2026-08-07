@@ -9,6 +9,14 @@ router.post("/transactions", transactionController.createTransaction);
 router.get("/transactions", transactionController.getAllTransactions);
 router.get("/transactions/:id", transactionController.getTransactionById);
 
+// Batal (void) transaksi — admin & kasir, wajib isi alasan. Mengembalikan
+// stok, membalik jurnal, dan membatalkan piutang Open Bill terkait.
+router.post(
+  "/transactions/:id/void",
+  authorize("admin", "cashier"),
+  transactionController.voidTransaction,
+);
+
 // Laporan penjualan & dashboard ringkasan bisnis — khusus admin.
 router.get(
   "/reports/sales",

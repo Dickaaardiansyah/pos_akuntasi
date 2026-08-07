@@ -6,7 +6,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 const transactionModel = require("../models/transactionModel");
 const { ValidationError, NotFoundError } = require("./productService");
-const journalService = require("./journalService");
 
 // Waktu lokal server (bukan UTC) — supaya DATE(created_at) konsisten dengan CURDATE() MySQL.
 function toLocalDatetime(date = new Date()) {
@@ -79,6 +78,11 @@ const transactionService = {
         : null;
 
     try {
+      // Penyimpanan transaksi + pengurangan stok + piutang open bill + posting
+      // jurnal semuanya terjadi dalam SATU DB transaction di
+      // transactionModel.createSale (lihat komentar di sana). Kalau salah
+      // satu langkah gagal (termasuk jurnal), semuanya di-rollback bersama —
+      // tidak akan ada transaksi yang tersimpan tanpa jurnalnya.
       const sale = await transactionModel.createSale({
         items,
         paymentMethod: payment_method,
@@ -93,16 +97,6 @@ const transactionService = {
         openBill,
       });
 
-      // Posting jurnal otomatis (Dr Kas/Bank + Diskon, Cr Penjualan; Dr HPP, Cr
-      // Persediaan). Best-effort — kegagalan di sini TIDAK membatalkan
-      // transaksi penjualan yang sudah tersimpan (lihat catatan desain di
-      // services/journalService.js).
-      try {
-        await journalService.postSaleJournal(sale);
-      } catch (journalError) {
-        console.error("Gagal posting jurnal penjualan:", journalError.message);
-      }
-
       return sale;
     } catch (e) {
       // Pesan yang berkaitan dengan stok/pembayaran adalah kesalahan pengguna (400)
@@ -111,7 +105,14 @@ const transactionService = {
     }
   },
 
-  async list({ start_date, end_date, limit = 50, page = 1, payment_method }) {
+  async list({
+    start_date,
+    end_date,
+    limit = 50,
+    page = 1,
+    payment_method,
+    status,
+  }) {
     const parsedLimit = parseInt(limit);
     const parsedPage = parseInt(page);
     const offset = (parsedPage - 1) * parsedLimit;
@@ -119,10 +120,43 @@ const transactionService = {
       startDate: start_date,
       endDate: end_date,
       paymentMethod: payment_method,
+      status,
       limit: parsedLimit,
       offset,
     });
     return { data: rows, total, page: parsedPage, limit: parsedLimit };
+  },
+
+  // Batal (void) transaksi — hanya untuk transaksi berstatus 'completed'.
+  // Validasi keberadaan & status dilakukan dulu di sini untuk pesan error
+  // yang cepat & jelas; transactionModel.voidTransaction() tetap mengunci
+  // ulang & memvalidasi status di dalam DB transaction (FOR UPDATE) sebagai
+  // pertahanan terakhir terhadap race condition (mis. dua admin klik void
+  // hampir bersamaan).
+  async voidTransaction(id, { reason, voided_by }) {
+    if (!reason || !reason.trim())
+      throw new ValidationError("Alasan pembatalan wajib diisi");
+
+    const tx = await transactionModel.findById(id);
+    if (!tx) throw new NotFoundError("Transaksi tidak ditemukan");
+    if (tx.status !== "completed")
+      throw new ValidationError(
+        tx.status === "cancelled"
+          ? "Transaksi ini sudah dibatalkan sebelumnya"
+          : `Transaksi berstatus '${tx.status}' tidak dapat dibatalkan`,
+      );
+
+    try {
+      return await transactionModel.voidTransaction(id, {
+        reason: reason.trim(),
+        voidedBy: voided_by,
+      });
+    } catch (e) {
+      // Pesan validasi bisnis (piutang sudah dicicil, dsb) adalah kesalahan
+      // pengguna (400), bukan error server.
+      e.status = /tidak|sudah|wajib/i.test(e.message) ? 400 : 500;
+      throw e;
+    }
   },
 
   async getDetail(id) {
@@ -246,7 +280,12 @@ const transactionService = {
         name: p.name,
         barcode: p.barcode,
         category: p.category,
-        total_qty: Number(p.total_qty || 0),
+        base_unit: p.base_unit,
+        // qty_sold  = jumlah baris/kali terjual (mis. "1x opsi ½kg + 1x opsi ¼kg" = 2)
+        // qty_base  = qty dalam satuan dasar produk (mis. 0.75 kg) — pakai ini
+        //             untuk "berapa banyak produk ini terjual" yang sebenarnya.
+        total_qty_sold: Number(p.total_qty_sold || 0),
+        total_qty_base: Number(p.total_qty_base || 0),
         total_revenue: revenue,
         total_cogs: cogs,
         total_profit: profit,
@@ -257,13 +296,13 @@ const transactionService = {
 
     const summary = items.reduce(
       (acc, p) => {
-        acc.total_qty += p.total_qty;
+        acc.total_qty_sold += p.total_qty_sold;
         acc.total_revenue += p.total_revenue;
         acc.total_cogs += p.total_cogs;
         acc.total_profit += p.total_profit;
         return acc;
       },
-      { total_qty: 0, total_revenue: 0, total_cogs: 0, total_profit: 0 },
+      { total_qty_sold: 0, total_revenue: 0, total_cogs: 0, total_profit: 0 },
     );
     summary.margin_percent =
       summary.total_revenue > 0
@@ -322,7 +361,9 @@ const transactionService = {
       topProducts: (topProducts || []).map((row) => ({
         name: row.name,
         category: row.category,
-        qty: Number(row.total_qty || 0),
+        base_unit: row.base_unit,
+        // qty dalam satuan dasar (mis. kg), bukan sekadar jumlah baris terjual
+        qty: Number(row.total_qty_base || 0),
         revenue: Number(row.total_revenue || 0),
       })),
       expensesByCategory: (expensesByCategory || []).map((row) => ({
@@ -338,6 +379,7 @@ const transactionService = {
     const productModel = require("../models/productModel");
     const accountingModel = require("../models/accountingModel");
     const receivableModel = require("../models/receivableModel");
+    const payableModel = require("../models/payableModel");
     const cashRegisterService = require("./cashRegisterService");
 
     const firstDayOfThisMonth = new Date();
@@ -355,6 +397,7 @@ const transactionService = {
       totalProducts,
       inventory,
       receivablesSummary,
+      payablesSummary,
       activeCashShift,
       expensesThisMonth,
       topProducts,
@@ -369,6 +412,7 @@ const transactionService = {
       productModel.findAll({}),
       productModel.sumInventoryValue(),
       receivableModel.summary(),
+      payableModel.summary(),
       cashRegisterService.getActiveShift(),
       accountingModel.totalExpensesInPeriod(startOfMonth, endOfToday),
       transactionModel.topProducts(startOfMonth, endOfToday, 5),
@@ -394,6 +438,9 @@ const transactionService = {
       // Piutang pelanggan (Open Bill) yang belum tertagih.
       receivablesOutstanding: Number(receivablesSummary?.total_piutang || 0),
       receivablesOverdue: Number(receivablesSummary?.total_jatuh_tempo || 0),
+      // Hutang ke pemasok (faktur pembelian) yang belum dibayar.
+      payablesOutstanding: Number(payablesSummary?.total_hutang || 0),
+      payablesOverdue: Number(payablesSummary?.total_jatuh_tempo || 0),
       // Saldo kas berjalan dari sesi kas yang sedang terbuka (0 jika kas belum dibuka).
       cashBalance: activeCashShift
         ? Number(activeCashShift.expected_balance || 0)
@@ -408,10 +455,12 @@ const transactionService = {
         entry_count: Number(row.entry_count || 0),
       })),
       // Produk terlaris bulan berjalan (berdasarkan omzet).
+      // qty dalam satuan dasar (mis. kg), bukan jumlah baris terjual.
       topProducts: (topProducts || []).map((row) => ({
         name: row.name,
         category: row.category,
-        qty: Number(row.total_qty || 0),
+        base_unit: row.base_unit,
+        qty: Number(row.total_qty_base || 0),
         revenue: Number(row.total_revenue || 0),
       })),
     };

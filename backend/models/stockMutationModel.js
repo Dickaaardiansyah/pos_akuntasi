@@ -13,6 +13,7 @@ const { query, queryOne, safeInt } = require("../config/database");
 // opname (SO...). Diekspresikan sebagai CASE SQL agar bisa difilter di database.
 const JENIS_MUTASI_CASE = `
   CASE
+    WHEN sh.reference LIKE 'TRX%' AND sh.type = 'in' THEN 'retur'
     WHEN sh.reference LIKE 'TRX%' THEN 'penjualan'
     WHEN sh.reference LIKE 'PRC%' THEN 'pembelian'
     WHEN sh.reference LIKE 'SO%'  THEN 'stock_opname'

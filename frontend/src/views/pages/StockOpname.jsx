@@ -7,7 +7,7 @@ import { useState } from "react";
 import { ClipboardCheck, Plus, Trash2, Eye, X, ListChecks } from "lucide-react";
 import { useStockOpnamePresenter, useStockOpnameFormPresenter } from "../../presenters/useStockOpnamePresenter";
 import { PageLoader, EmptyState, SearchInput, Pagination, Badge } from "../components/UI";
-import { formatRupiah, formatDate, formatDateTime } from "../../utils/format";
+import { formatRupiah, formatDate, formatDateTime, formatQty } from "../../utils/format";
 
 const TABS = [
   { id: "list", label: "Riwayat Stock Opname" },
@@ -109,10 +109,10 @@ function SessionDetailModal({ session, onClose }) {
                   <tr key={item.id}>
                     <td>{item.product_name}</td>
                     <td className="font-mono text-xs">{item.product_barcode}</td>
-                    <td className="font-mono">{item.system_stock} {item.unit}</td>
-                    <td className="font-mono">{item.physical_stock} {item.unit}</td>
+                    <td className="font-mono">{formatQty(item.system_stock)} {item.unit}</td>
+                    <td className="font-mono">{formatQty(item.physical_stock)} {item.unit}</td>
                     <td className={`font-mono ${item.difference > 0 ? "text-positive" : item.difference < 0 ? "text-negative" : ""}`}>
-                      {item.difference > 0 ? "+" : ""}{item.difference}
+                      {item.difference > 0 ? "+" : ""}{formatQty(item.difference)}
                     </td>
                     <td className={`font-mono ${item.difference_value > 0 ? "text-positive" : item.difference_value < 0 ? "text-negative" : ""}`}>
                       {formatRupiah(item.difference_value)}
@@ -184,7 +184,7 @@ function NewOpnameForm({ onSuccess }) {
               <div key={p.id} className="cart-item" style={{ cursor: "pointer" }} onClick={() => f.addItem(p)}>
                 <div style={{ flex: 1 }}>
                   <div className="cart-item-name">{p.name}</div>
-                  <div className="cart-item-price">Stok Sistem: {p.stock} {p.unit} • {p.barcode}</div>
+                  <div className="cart-item-price">Stok Sistem: {formatQty(p.stock)} {p.unit} • {p.barcode}</div>
                 </div>
                 <Plus size={16} />
               </div>
@@ -211,16 +211,16 @@ function NewOpnameForm({ onSuccess }) {
                   <tr key={item.product_id}>
                     <td>{item.product_name}</td>
                     <td className="font-mono text-xs">{item.barcode}</td>
-                    <td className="font-mono">{item.system_stock} {item.unit}</td>
+                    <td className="font-mono">{formatQty(item.system_stock)} {item.unit}</td>
                     <td>
                       <input
-                        type="number" className="form-input" style={{ width: 90 }}
+                        type="number" step="0.001" min="0" className="form-input" style={{ width: 90 }}
                         value={item.physical_stock}
                         onChange={(e) => f.updateItem(item.product_id, "physical_stock", e.target.value)}
                       />
                     </td>
                     <td className={`font-mono ${item.difference > 0 ? "text-positive" : item.difference < 0 ? "text-negative" : ""}`}>
-                      {item.difference > 0 ? "+" : ""}{item.difference}
+                      {item.difference > 0 ? "+" : ""}{formatQty(item.difference)}
                     </td>
                     <td className={`font-mono ${item.difference_value > 0 ? "text-positive" : item.difference_value < 0 ? "text-negative" : ""}`}>
                       {formatRupiah(item.difference_value)}

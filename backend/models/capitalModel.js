@@ -5,9 +5,19 @@
 // (validasi Modal Awal hanya boleh satu, posting jurnal otomatis) hidup di
 // services/capitalService.js.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, safeInt } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  transaction,
+  safeInt,
+} = require("../config/database");
+const journalService = require("../services/journalService");
 
 const capitalModel = {
+  // Catat transaksi modal + posting jurnal (Dr/Cr Kas vs Modal Pemilik/Prive)
+  // dalam satu DB transaction — kalau jurnal gagal, insert transaksi modal
+  // ini ikut rollback (tidak lagi best-effort).
   create({
     transactionCode,
     transactionDate,
@@ -18,21 +28,30 @@ const capitalModel = {
     description,
     recordedBy,
   }) {
-    return insert(
-      `INSERT INTO capital_transactions
-         (transaction_code, transaction_date, type, is_initial, target_account, amount, description, recorded_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        transactionCode,
-        transactionDate,
-        type,
-        isInitial ? 1 : 0,
-        targetAccount || "kas",
-        amount,
-        description || "",
-        recordedBy || "",
-      ],
-    );
+    return transaction(async (conn) => {
+      const [result] = await conn.execute(
+        `INSERT INTO capital_transactions
+           (transaction_code, transaction_date, type, is_initial, target_account, amount, description, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          transactionCode,
+          transactionDate,
+          type,
+          isInitial ? 1 : 0,
+          targetAccount || "kas",
+          amount,
+          description || "",
+          recordedBy || "",
+        ],
+      );
+      const [rows] = await conn.execute(
+        "SELECT * FROM capital_transactions WHERE id = ?",
+        [result.insertId],
+      );
+      const tx = rows[0];
+      await journalService.postCapitalJournal(tx, conn);
+      return tx;
+    });
   },
 
   findById(id) {

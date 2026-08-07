@@ -48,11 +48,18 @@ export function useTransactionsPresenter() {
   );
   const [endDate, setEndDate] = useState(drillEnd || drillStart || todayStr());
   const [paymentMethod, setPaymentMethod] = useState("");
+  // "completed" (default, riwayat normal) | "cancelled" (audit transaksi
+  // yang dibatalkan) | "all"
+  const [statusFilter, setStatusFilter] = useState("completed");
   const [selected, setSelected] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [storeSettings, setStoreSettings] = useState({});
   // Grup tanggal yang disembunyikan (collapsed). Default: semua grup terbuka.
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
+  // Modal konfirmasi batal transaksi — menyimpan transaksi target + alasan.
+  const [voidTarget, setVoidTarget] = useState(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidLoading, setVoidLoading] = useState(false);
 
   const printer = usePrinterContext();
 
@@ -70,6 +77,7 @@ export function useTransactionsPresenter() {
         start_date: startDate,
         end_date: endDate,
         payment_method: paymentMethod,
+        status: statusFilter,
         page: 1,
         limit: FETCH_LIMIT,
       });
@@ -83,7 +91,7 @@ export function useTransactionsPresenter() {
     } finally {
       setLoading(false);
     }
-  }, [startDate, endDate, paymentMethod]);
+  }, [startDate, endDate, paymentMethod, statusFilter]);
 
   useEffect(() => {
     load();
@@ -158,11 +166,44 @@ export function useTransactionsPresenter() {
     await printReceiptSmart(transaction, storeSettings, printer);
   }
 
+  function openVoidModal(tx) {
+    setVoidTarget(tx);
+    setVoidReason("");
+  }
+
+  function closeVoidModal() {
+    if (voidLoading) return; // jangan tutup di tengah proses
+    setVoidTarget(null);
+    setVoidReason("");
+  }
+
+  async function confirmVoid() {
+    if (!voidTarget) return;
+    if (!voidReason.trim()) {
+      toast.error("Alasan pembatalan wajib diisi");
+      return;
+    }
+    setVoidLoading(true);
+    try {
+      await transactionModel.void(voidTarget.id, voidReason.trim());
+      toast.success("Transaksi berhasil dibatalkan");
+      setVoidTarget(null);
+      setVoidReason("");
+      closeDetail();
+      await load();
+    } catch (err) {
+      toast.error(err.message || "Gagal membatalkan transaksi");
+    } finally {
+      setVoidLoading(false);
+    }
+  }
+
   function resetFilters() {
     // "Reset" kembali ke kondisi default (hari ini), bukan mengosongkan
     // tanggal — supaya tabel tidak mendadak menampilkan seluruh riwayat.
     changeQuickFilter("today");
     setPaymentMethod("");
+    setStatusFilter("completed");
   }
 
   return {
@@ -174,6 +215,7 @@ export function useTransactionsPresenter() {
     startDate,
     endDate,
     paymentMethod,
+    statusFilter,
     selected,
     loadingDetail,
     printer,
@@ -185,10 +227,18 @@ export function useTransactionsPresenter() {
     setStartDate,
     setEndDate,
     setPaymentMethod,
+    setStatusFilter,
     viewDetail,
     closeDetail,
     resetFilters,
     reload: load,
     printReceipt,
+    voidTarget,
+    voidReason,
+    voidLoading,
+    setVoidReason,
+    openVoidModal,
+    closeVoidModal,
+    confirmVoid,
   };
 }

@@ -16,11 +16,18 @@ function parseLocalDate(dateStr) {
 
 export function formatRupiah(amount) {
   if (amount === null || amount === undefined) return "Rp 0";
-  return new Intl.NumberFormat("id-ID", {
+  const num = Number(amount) || 0;
+  const formatted = new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
-  }).format(amount);
+  }).format(Math.abs(num));
+  // Tanda minus digabung manual (bukan dari hasil format Intl langsung) —
+  // beberapa browser/ICU menaruh spasi biasa (bukan non-breaking space)
+  // antara "-" dan "Rp" pada angka negatif, sehingga di kartu sempit tanda
+  // minus bisa terpisah baris sendiri dari "Rp 656.250" dan terlihat seperti
+  // nilai kosong/positif. Digabung tanpa spasi supaya selalu utuh "-Rp ...".
+  return num < 0 ? `-${formatted}` : formatted;
 }
 
 export function formatDate(dateStr) {
@@ -152,11 +159,18 @@ export function formatSaleItemLabel(item) {
   return `${name} × ${qty}`;
 }
 
-/** Format input rupiah saat mengetik: 5000 → "5.000" */
+/**
+ * Format input rupiah saat mengetik: 5000 → "5.000"
+ * Nilai desimal dari MySQL (kolom DECIMAL selalu balik sebagai string,
+ * mis. "4000.00") dibuang dulu bagian pecahannya SEBELUM karakter non-digit
+ * dibersihkan — kalau tidak, titik desimalnya ikut lenyap dan "4000.00"
+ * salah kebaca jadi 400000 (×100 dari nilai aslinya).
+ */
 export function formatRupiahInput(value) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  if (!digits) return "";
-  return Number(digits).toLocaleString("id-ID");
+  if (value === "" || value === null || value === undefined) return "";
+  const intPart = String(value).split(".")[0].replace(/\D/g, "");
+  if (!intPart) return "";
+  return Number(intPart).toLocaleString("id-ID");
 }
 
 /** Parse hasil formatRupiahInput kembali ke number */

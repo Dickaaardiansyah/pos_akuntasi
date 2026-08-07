@@ -12,6 +12,7 @@ const {
   transaction,
   safeInt,
 } = require("../config/database");
+const journalService = require("../services/journalService");
 
 const payableModel = {
   create({
@@ -101,13 +102,18 @@ const payableModel = {
   },
 
   // ─── Pembayaran ──────────────────────────────────────────────────────────
+  // `payable` adalah record hutang penuh (hasil findById) — dipakai untuk
+  // posting jurnal pembayaran (Dr Utang Usaha, Cr Kas/Bank) di dalam
+  // transaksi DB yang sama, supaya kalau jurnal gagal, insert pembayaran &
+  // update paid_amount/status di atas ikut rollback (tidak best-effort lagi).
   async addPayment(
-    payableId,
+    payable,
     { amount, paymentDate, paymentMethod, notes, recordedBy },
     newPaidAmount,
     newStatus,
   ) {
     return transaction(async (conn) => {
+      const payableId = payable.id;
       const [payResult] = await conn.execute(
         `INSERT INTO payable_payments (payable_id, amount, payment_date, payment_method, notes, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -124,6 +130,18 @@ const payableModel = {
         "UPDATE payables SET paid_amount = ?, status = ? WHERE id = ?",
         [newPaidAmount, newStatus, payableId],
       );
+
+      await journalService.postPayablePaymentJournal(
+        {
+          amount,
+          payment_date: paymentDate,
+          payment_method: paymentMethod,
+          recorded_by: recordedBy,
+        },
+        payable,
+        conn,
+      );
+
       return payResult.insertId;
     });
   },

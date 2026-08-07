@@ -3,29 +3,65 @@
 // MODEL LAYER — modul akuntansi baru: biaya operasional (expenses) dan
 // data mentah yang dibutuhkan untuk menyusun Laporan Laba Rugi.
 // ─────────────────────────────────────────────────────────────────────────────
-const { query, queryOne, insert, execute } = require("../config/database");
+const {
+  query,
+  queryOne,
+  insert,
+  execute,
+  transaction,
+} = require("../config/database");
+const journalService = require("../services/journalService");
 
 const accountingModel = {
   // ─── Biaya operasional (operating expenses) ────────────────────────────
   findExpenses({ startDate, endDate, category }) {
     let where = "WHERE 1=1";
     const params = [];
-    if (startDate) { where += " AND expense_date >= ?"; params.push(startDate); }
-    if (endDate)   { where += " AND expense_date <= ?"; params.push(endDate); }
-    if (category)  { where += " AND category = ?"; params.push(category); }
-    return query(`SELECT * FROM expenses ${where} ORDER BY expense_date DESC, id DESC`, params);
+    if (startDate) {
+      where += " AND expense_date >= ?";
+      params.push(startDate);
+    }
+    if (endDate) {
+      where += " AND expense_date <= ?";
+      params.push(endDate);
+    }
+    if (category) {
+      where += " AND category = ?";
+      params.push(category);
+    }
+    return query(
+      `SELECT * FROM expenses ${where} ORDER BY expense_date DESC, id DESC`,
+      params,
+    );
   },
 
   findExpenseById(id) {
     return queryOne("SELECT * FROM expenses WHERE id = ?", [id]);
   },
 
+  // Catat biaya operasional + posting jurnal (Dr Beban sesuai kategori, Cr
+  // Kas) dalam satu DB transaction — kalau jurnal gagal, insert biaya ini
+  // ikut rollback (tidak lagi best-effort).
   createExpense({ expenseDate, category, description, amount, recordedBy }) {
-    return insert(
-      `INSERT INTO expenses (expense_date, category, description, amount, recorded_by)
-       VALUES (?, ?, ?, ?, ?)`,
-      [expenseDate, category, description || "", amount, recordedBy || "Admin"],
-    );
+    return transaction(async (conn) => {
+      const [result] = await conn.execute(
+        `INSERT INTO expenses (expense_date, category, description, amount, recorded_by)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          expenseDate,
+          category,
+          description || "",
+          amount,
+          recordedBy || "Admin",
+        ],
+      );
+      const [rows] = await conn.execute("SELECT * FROM expenses WHERE id = ?", [
+        result.insertId,
+      ]);
+      const expense = rows[0];
+      await journalService.postExpenseJournal(expense, conn);
+      return expense;
+    });
   },
 
   updateExpense(id, existing, patch) {

@@ -97,6 +97,22 @@
   outline-offset: 2px;
 }
 
+/* ── Label kecil di atas tiap kelompok KPI card — membantu memisahkan
+   "Penjualan & Laba" dari "Kas, Piutang, Hutang & Stok" secara visual
+   supaya dashboard lebih mudah dipindai sekilas ──────────────────────────── */
+.dashboard-stats-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 0 0 10px 2px;
+}
+.dashboard-stats-label:not(:first-child) { margin-top: 22px; }
+
 /* ── Filter tanggal fleksibel + tombol ekspor ──────────────────────────────── */
 .dashboard-filter-bar {
   display: flex;

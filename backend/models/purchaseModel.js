@@ -10,6 +10,7 @@ const {
   transaction,
   safeInt,
 } = require("../config/database");
+const journalService = require("../services/journalService");
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -236,7 +237,7 @@ const purchaseModel = {
         };
       }
 
-      return {
+      const purchase = {
         id: purchaseId,
         purchase_code: purchaseCode,
         supplier_id: supplierId || null,
@@ -256,6 +257,13 @@ const purchaseModel = {
         items: insertedItems,
         payable,
       };
+
+      // Posting jurnal (Dr Persediaan, Cr Kas/Utang Usaha) di dalam transaksi
+      // DB yang sama — kalau gagal, pembelian & perubahan stok/HPP rata-rata
+      // di atas ikut rollback (lihat catatan desain di journalService.js).
+      await journalService.postPurchaseJournal(purchase, conn);
+
+      return purchase;
     });
   },
 

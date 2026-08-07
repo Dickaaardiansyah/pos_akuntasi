@@ -88,21 +88,37 @@ export function usePurchaseFormPresenter(products, onSuccess) {
   const [dueDate, setDueDate] = useState(defaultDueDate());
   const [submitting, setSubmitting] = useState(false);
 
+  // Konversi satuan beli (mis. "karung") ke satuan dasar produk (mis. "kg"),
+  // memakai product.additional_units yang sudah ada (dipakai juga di kasir).
+  // purchase_unit_id === "" berarti beli langsung dalam satuan dasar.
+  function conversionOf(item) {
+    if (!item.purchase_unit_id) return 1;
+    const u = (item.additional_units || []).find(
+      (u) => String(u.unit_id) === String(item.purchase_unit_id),
+    );
+    return parseFloat(u?.conversion_qty) || 1;
+  }
+
   function addItem(product) {
     setItems((prev) => {
       const existing = prev.find((i) => i.product_id === product.id);
       if (existing)
         return prev.map((i) =>
-          i.product_id === product.id ? { ...i, quantity: i.quantity + 1 } : i,
+          i.product_id === product.id
+            ? { ...i, purchase_qty: (parseFloat(i.purchase_qty) || 0) + 1 }
+            : i,
         );
       return [
         ...prev,
         {
           product_id: product.id,
           product_name: product.name,
-          unit: product.unit,
-          quantity: 1,
-          unit_cost: product.cost_price || 0,
+          base_unit: product.unit,
+          base_cost_price: parseFloat(product.cost_price) || 0,
+          additional_units: product.additional_units || [],
+          purchase_unit_id: "", // "" = satuan dasar
+          purchase_qty: 1, // qty dalam satuan yang dipilih (bisa satuan kemasan)
+          unit_cost: product.cost_price || 0, // harga beli per satuan yang dipilih
           expiry_date: "",
         },
       ];
@@ -117,6 +133,29 @@ export function usePurchaseFormPresenter(products, onSuccess) {
     );
   }
 
+  // Ganti satuan beli untuk satu item; ikut menyarankan harga modal per
+  // satuan baru (harga dasar × faktor konversi) supaya admin tidak perlu
+  // hitung manual, tapi tetap bisa diedit.
+  function updatePurchaseUnit(productId, unitId) {
+    setItems((prev) =>
+      prev.map((i) => {
+        if (i.product_id !== productId) return i;
+        const conv = unitId
+          ? parseFloat(
+              (i.additional_units || []).find(
+                (u) => String(u.unit_id) === String(unitId),
+              )?.conversion_qty,
+            ) || 1
+          : 1;
+        return {
+          ...i,
+          purchase_unit_id: unitId,
+          unit_cost: Number((i.base_cost_price * conv).toFixed(2)),
+        };
+      }),
+    );
+  }
+
   function removeItem(productId) {
     setItems((prev) => prev.filter((i) => i.product_id !== productId));
   }
@@ -125,16 +164,31 @@ export function usePurchaseFormPresenter(products, onSuccess) {
     setNotaFileState(file || null);
   }
 
+  // Qty dalam satuan dasar produk (mis. 10 karung × 25 kg = 250 kg) — ini
+  // yang dikirim ke backend, konsisten dengan Model B (stok selalu dalam
+  // satuan dasar).
+  function baseQtyOf(item) {
+    return (parseFloat(item.purchase_qty) || 0) * conversionOf(item);
+  }
+
   const totalCost = items.reduce(
-    (s, i) => s + (parseFloat(i.unit_cost) || 0) * (parseInt(i.quantity) || 0),
+    (s, i) =>
+      s + (parseFloat(i.unit_cost) || 0) * (parseFloat(i.purchase_qty) || 0),
     0,
   );
-  const totalQty = items.reduce((s, i) => s + (parseInt(i.quantity) || 0), 0);
+  const totalQty = items.reduce((s, i) => s + baseQtyOf(i), 0);
 
   async function submit() {
     if (items.length === 0) {
       toast.error("Tambahkan minimal satu produk");
       return false;
+    }
+    for (const i of items) {
+      const qty = parseFloat(i.purchase_qty);
+      if (isNaN(qty) || qty <= 0) {
+        toast.error(`Qty untuk "${i.product_name}" tidak valid`);
+        return false;
+      }
     }
     if (paymentMethod === "kredit" && !supplierName?.trim()) {
       toast.error("Supplier wajib dipilih untuk pembelian kredit (hutang)");
@@ -147,12 +201,21 @@ export function usePurchaseFormPresenter(products, onSuccess) {
     setSubmitting(true);
     try {
       await purchaseModel.createWithNota({
-        items: items.map((i) => ({
-          product_id: i.product_id,
-          quantity: parseInt(i.quantity),
-          unit_cost: parseFloat(i.unit_cost),
-          expiry_date: i.expiry_date || null,
-        })),
+        // Backend (Model B) selalu bekerja dalam satuan dasar produk:
+        // quantity = qty yang diketik × faktor konversi satuan beli, dan
+        // unit_cost dikembalikan ke harga-per-satuan-dasar (harga per
+        // karung / isi karung) supaya HPP rata-rata tertimbang tetap benar.
+        items: items.map((i) => {
+          const conv = conversionOf(i);
+          const qty = parseFloat(i.purchase_qty) || 0;
+          const costPerPurchaseUnit = parseFloat(i.unit_cost) || 0;
+          return {
+            product_id: i.product_id,
+            quantity: Number((qty * conv).toFixed(3)),
+            unit_cost: Number((costPerPurchaseUnit / conv).toFixed(2)),
+            expiry_date: i.expiry_date || null,
+          };
+        }),
         supplier_id: supplierId || null,
         supplier_name: supplierName,
         purchase_date: purchaseDate,
@@ -187,6 +250,9 @@ export function usePurchaseFormPresenter(products, onSuccess) {
     items,
     addItem,
     updateItem,
+    updatePurchaseUnit,
+    conversionOf,
+    baseQtyOf,
     removeItem,
     totalCost,
     totalQty,

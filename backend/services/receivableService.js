@@ -7,7 +7,6 @@
 const receivableModel = require("../models/receivableModel");
 const transactionModel = require("../models/transactionModel");
 const { ValidationError, NotFoundError } = require("./productService");
-const journalService = require("./journalService");
 
 function computeStatus(amount, paidAmount) {
   if (paidAmount <= 0) return "belum_lunas";
@@ -106,9 +105,33 @@ const receivableService = {
     return receivableModel.findById(result.insertId);
   },
 
+  // Piutang boleh dihapus HANYA kalau belum pernah ada pembayaran tercatat
+  // (paid_amount = 0) dan bukan hasil auto-generate dari transaksi Open Bill
+  // (transaction_id kosong). Alasannya:
+  //   1) receivable_payments di-CASCADE DELETE ikut hilang kalau induknya
+  //      dihapus — riwayat pembayaran lenyap.
+  //   2) Entri jurnal (Dr Kas, Cr Piutang) yang sudah dibuat saat pembayaran
+  //      dicatat TIDAK ikut terhapus (journal_entries.reference_id bukan FK
+  //      sungguhan ke tabel ini), jadi saldo akun Piutang Usaha di jurnal
+  //      akan mismatch dari total piutang aktif kalau baris ini dihapus.
+  //   3) Kalau piutang ini berasal dari transaksi Open Bill, jurnal
+  //      penjualannya (Dr Piutang) sudah tercatat sejak transaksi dibuat —
+  //      menghapus piutangnya di sini tidak membatalkan jurnal itu, jadi
+  //      piutang yang masih outstanding bisa "hilang" dari pelacakan padahal
+  //      GL Piutang tetap mencatatnya.
+  // Kalau piutang sudah tidak relevan/salah input, gunakan penyesuaian
+  // manual (mis. tandai lunas dengan catatan) daripada menghapus.
   async remove(id) {
     const existing = await receivableModel.findById(id);
     if (!existing) throw new NotFoundError("Piutang tidak ditemukan");
+    if (parseFloat(existing.paid_amount) > 0)
+      throw new ValidationError(
+        "Piutang yang sudah ada pembayaran tidak dapat dihapus, karena akan membuat saldo jurnal tidak sinkron. Hapus/koreksi pembayarannya dulu, atau gunakan jurnal manual untuk penyesuaian.",
+      );
+    if (existing.transaction_id)
+      throw new ValidationError(
+        "Piutang ini tertaut ke transaksi Open Bill dan sudah tercatat di jurnal penjualan — tidak dapat dihapus langsung. Batalkan/koreksi lewat transaksi terkait, atau gunakan jurnal manual.",
+      );
     await receivableModel.remove(id);
   },
 
@@ -136,7 +159,7 @@ const receivableService = {
       payload.payment_date || new Date().toISOString().slice(0, 10);
 
     await receivableModel.addPayment(
-      id,
+      receivable,
       {
         amount: amt,
         paymentDate,
@@ -148,26 +171,10 @@ const receivableService = {
       newStatus,
     );
 
-    // Posting jurnal otomatis (Dr Kas/Bank, Cr Piutang Usaha) — best-effort,
-    // sama seperti pola postSaleJournal: kegagalan di sini TIDAK membatalkan
-    // pembayaran yang sudah tersimpan.
-    try {
-      await journalService.postReceivablePaymentJournal(
-        {
-          amount: amt,
-          payment_date: paymentDate,
-          payment_method: payload.payment_method,
-          recorded_by: payload.recorded_by,
-        },
-        receivable,
-      );
-    } catch (journalError) {
-      console.error(
-        "Gagal posting jurnal pembayaran piutang:",
-        journalError.message,
-      );
-    }
-
+    // Jurnal (Dr Kas/Bank, Cr Piutang Usaha) sudah diposting di dalam
+    // receivableModel.addPayment, dalam DB transaction yang sama dengan
+    // insert pembayaran & update paid_amount/status. Kalau jurnal gagal,
+    // semuanya ikut rollback — lihat catatan desain di journalService.js.
     return receivableModel.findById(id);
   },
 

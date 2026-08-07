@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { Plus, Trash2, Eye, X, BookOpen, ScrollText, Wallet, TrendingUp, TrendingDown } from "lucide-react";
 import { useJournalPresenter } from "../../presenters/useJournalPresenter";
-import { PageLoader, EmptyState, Pagination, Badge } from "../components/UI";
+import { PageLoader, EmptyState, Pagination, Badge, RupiahInput } from "../components/UI";
 import { formatRupiah, formatDate, formatDateTime } from "../../utils/format";
 
 const TABS = [
@@ -30,6 +30,7 @@ const REFERENCE_LABELS = {
   receivable_payment: "Pembayaran Piutang",
   payable_payment: "Pembayaran Hutang",
   manual: "Manual",
+  void: "Pembatalan Transaksi",
 };
 
 const REFERENCE_BADGE = {
@@ -43,6 +44,7 @@ const REFERENCE_BADGE = {
   receivable_payment: "green",
   payable_payment: "orange",
   manual: "blue",
+  void: "red",
 };
 
 export default function Journal() {
@@ -223,7 +225,7 @@ function CapitalForm({ j, isInitial }) {
 
       <div className="form-group">
         <label className="form-label">Jumlah (Rp)</label>
-        <input type="number" className="form-input" placeholder="Mis. 10000000" value={f.amount} onChange={(e) => j.updateCapitalForm("amount", e.target.value)} />
+        <RupiahInput placeholder="Mis. 10.000.000" value={f.amount} onChange={(v) => j.updateCapitalForm("amount", v)} />
       </div>
 
       <div className="form-group">
@@ -315,8 +317,8 @@ function ManualEntryForm({ j }) {
       {j.manualLines.map((line, idx) => (
         <div key={idx} className="flex gap-2 mb-2 items-center" style={{ flexWrap: "wrap" }}>
           <input className="form-input" style={{ flex: "1 1 140px" }} placeholder="Kode akun (mis. 1100)" value={line.account_code} onChange={(e) => j.updateManualLine(idx, "account_code", e.target.value)} />
-          <input type="number" className="form-input" style={{ width: 110 }} placeholder="Debit" value={line.debit} onChange={(e) => j.updateManualLine(idx, "debit", e.target.value)} />
-          <input type="number" className="form-input" style={{ width: 110 }} placeholder="Kredit" value={line.credit} onChange={(e) => j.updateManualLine(idx, "credit", e.target.value)} />
+          <RupiahInput className="form-input" style={{ width: 110 }} placeholder="Debit" value={line.debit} onChange={(v) => j.updateManualLine(idx, "debit", v)} />
+          <RupiahInput className="form-input" style={{ width: 110 }} placeholder="Kredit" value={line.credit} onChange={(v) => j.updateManualLine(idx, "credit", v)} />
           <input className="form-input" style={{ flex: "1 1 120px" }} placeholder="Keterangan baris" value={line.description} onChange={(e) => j.updateManualLine(idx, "description", e.target.value)} />
           <button className="btn btn-ghost btn-icon btn-sm" onClick={() => j.removeManualLine(idx)}><Trash2 size={14} /></button>
         </div>

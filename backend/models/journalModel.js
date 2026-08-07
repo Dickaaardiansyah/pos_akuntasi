@@ -77,6 +77,15 @@ const journalModel = {
   // ─── Jurnal (header + detail) ───────────────────────────────────────────
   // Insert header + seluruh baris dalam satu transaksi DB — jurnal tidak
   // pernah setengah tersimpan (all-or-nothing).
+  //
+  // Parameter `conn` (opsional): kalau pemanggil sudah punya koneksi
+  // transaksi aktif (mis. transactionModel.createSale yang sedang di dalam
+  // transaction(async (conn) => {...})), kirim `conn` itu ke sini supaya
+  // insert jurnal ikut MENUMPANG di transaksi yang sama — jadi jurnal dan
+  // transaksi bisnisnya commit/rollback bareng (atomic), tidak ada lagi
+  // kondisi "transaksi sukses tapi jurnal gagal". Kalau `conn` tidak
+  // dikirim (mis. dipanggil dari Jurnal Manual di halaman Jurnal Umum),
+  // fungsi ini tetap jalan seperti biasa: buka transaksi sendiri.
   createEntry({
     entryCode,
     entryDate,
@@ -87,8 +96,9 @@ const journalModel = {
     source,
     createdBy,
     lines,
+    conn: externalConn,
   }) {
-    return transaction(async (conn) => {
+    const run = async (conn) => {
       const totalDebit = lines.reduce((s, l) => s + Number(l.debit || 0), 0);
       const totalCredit = lines.reduce((s, l) => s + Number(l.credit || 0), 0);
 
@@ -129,7 +139,9 @@ const journalModel = {
       }
 
       return { id: entryId, entryCode, totalDebit, totalCredit };
-    });
+    };
+
+    return externalConn ? run(externalConn) : transaction(run);
   },
 
   findEntryById(id) {

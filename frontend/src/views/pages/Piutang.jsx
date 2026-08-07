@@ -11,8 +11,8 @@ import {
   useReceivableFormPresenter,
   useReceivablePaymentPresenter,
 } from "../../presenters/useReceivablesPresenter";
-import { PageLoader, EmptyState, SearchInput, Badge, StatCard } from "../components/UI";
-import { formatRupiah, formatDate } from "../../utils/format";
+import { PageLoader, EmptyState, SearchInput, Badge, StatCard, RupiahInput } from "../components/UI";
+import { formatRupiah, formatDate, formatQty } from "../../utils/format";
 import { receivableModel } from "../../models/receivableModel";
 
 const TABS = [
@@ -22,8 +22,8 @@ const TABS = [
   { id: "history", label: "Histori Piutang", icon: History },
 ];
 
-const STATUS_BADGE = { belum_lunas: "red", sebagian: "orange", lunas: "green" };
-const STATUS_LABEL = { belum_lunas: "Belum Lunas", sebagian: "Sebagian", lunas: "Lunas" };
+const STATUS_BADGE = { belum_lunas: "red", sebagian: "orange", lunas: "green", dibatalkan: "gray" };
+const STATUS_LABEL = { belum_lunas: "Belum Lunas", sebagian: "Sebagian", lunas: "Lunas", dibatalkan: "Dibatalkan" };
 
 function dueInfo(dueDate) {
   const days = Math.ceil((new Date(dueDate) - new Date(new Date().toDateString())) / 86400000);
@@ -376,11 +376,11 @@ function ReceivableFormModal({ customers, onSuccess, onClose }) {
             <div className="grid-2">
               <div className="form-group">
                 <label className="form-label">Jumlah Piutang *</label>
-                <input type="number" min="0" className="form-input" value={f.form.amount} onChange={(e) => f.setField("amount", e.target.value)} placeholder="0" />
+                <RupiahInput value={f.form.amount} onChange={(v) => f.setField("amount", v)} />
               </div>
               <div className="form-group">
                 <label className="form-label">Sudah Dibayar (DP)</label>
-                <input type="number" min="0" className="form-input" value={f.form.paid_amount} onChange={(e) => f.setField("paid_amount", e.target.value)} placeholder="0" />
+                <RupiahInput value={f.form.paid_amount} onChange={(v) => f.setField("paid_amount", v)} />
               </div>
             </div>
             <div className="grid-2">
@@ -478,7 +478,7 @@ function ReceivableDetailModal({ receivableId, onPay, onClose }) {
                       {data.items.map((it) => (
                         <tr key={it.id}>
                           <td>{it.product_name}{it.unit ? ` (${it.unit})` : ""}</td>
-                          <td>{it.quantity}</td>
+                          <td>{formatQty(it.quantity)}</td>
                           <td className="font-mono">{formatRupiah(it.unit_price)}</td>
                           <td className="font-mono">{formatRupiah(it.subtotal)}</td>
                         </tr>
@@ -552,7 +552,11 @@ function ReceivablePaymentModal({ receivable, onSuccess, onClose }) {
             </p>
             <div className="form-group">
               <label className="form-label">Jumlah Dibayar *</label>
-              <input type="number" min="0" max={f.sisa} className="form-input" value={f.form.amount} onChange={(e) => f.setField("amount", e.target.value)} autoFocus />
+              <RupiahInput
+                value={f.form.amount}
+                onChange={(v) => f.setField("amount", v === "" ? "" : Math.min(v, f.sisa))}
+                autoFocus
+              />
             </div>
             <div className="grid-2">
               <div className="form-group">

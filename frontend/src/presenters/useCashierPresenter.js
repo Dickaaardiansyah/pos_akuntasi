@@ -348,6 +348,19 @@ export function useCashierPresenter() {
     setShowPayment(true);
   }
 
+  // Shortcut "Open Bill" di layar kasir: langsung buka modal pembayaran
+  // dengan metode Open Bill sudah terpilih, tanpa harus klik "Bayar
+  // Sekarang" lalu pilih metode secara manual dulu.
+  function openBillShortcut() {
+    if (cart.length === 0) {
+      toast.error("Keranjang kosong");
+      return;
+    }
+    setPaymentAmount("");
+    setPaymentMethod("open_bill");
+    setShowPayment(true);
+  }
+
   function selectPaymentMethod(id) {
     setPaymentMethod(id);
     if (id !== "cash" && id !== "open_bill") {
@@ -486,6 +499,7 @@ export function useCashierPresenter() {
     removeFromCart,
     clearCart,
     openPaymentModal,
+    openBillShortcut,
     selectPaymentMethod,
     selectCustomer,
     processPayment,

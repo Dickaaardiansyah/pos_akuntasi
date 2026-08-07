@@ -72,7 +72,10 @@ const capitalService = {
         ? "Setoran modal tambahan"
         : "Penarikan modal (prive)";
 
-    const result = await capitalModel.create({
+    // Insert transaksi modal + posting jurnal terjadi dalam SATU DB
+    // transaction di capitalModel.create — kalau jurnal gagal, transaksi
+    // modal ini ikut rollback (tidak lagi best-effort).
+    const tx = await capitalModel.create({
       transactionCode: generateCode(),
       transactionDate: transaction_date,
       type,
@@ -82,15 +85,6 @@ const capitalService = {
       description: description || defaultDescription,
       recordedBy: recorded_by || "Admin",
     });
-    const tx = await capitalModel.findById(result.insertId);
-
-    // Posting jurnal otomatis — best-effort, konsisten dengan pola modul lain
-    // (lihat catatan desain di services/journalService.js).
-    try {
-      await journalService.postCapitalJournal(tx);
-    } catch (journalError) {
-      console.error("Gagal posting jurnal modal usaha:", journalError.message);
-    }
 
     return tx;
   },

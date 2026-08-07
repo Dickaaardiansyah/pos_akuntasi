@@ -11,8 +11,10 @@ import { useAuth } from "../context/AuthContext";
 import { useShift } from "../context/ShiftContext";
 
 export function useCashRegisterPresenter() {
-  const { user } = useAuth();
-  const [tab, setTab] = useState("kas"); // kas | riwayat
+  const { user, isAdmin } = useAuth();
+  // Admin tidak boleh akses "Kas Berjalan" sama sekali — langsung arahkan
+  // ke tab Riwayat Tutup Kas.
+  const [tab, setTab] = useState(isAdmin ? "riwayat" : "kas"); // kas | riwayat
 
   // ─── Sesi kas aktif — didelegasikan ke ShiftContext supaya status shift
   // konsisten dengan Sidebar & halaman Kasir tanpa fetch berulang. ─────────

@@ -5,7 +5,6 @@
 const purchaseModel = require("../models/purchaseModel");
 const { ValidationError, NotFoundError } = require("./productService");
 const { toLocalDatetime, defaultDateRange } = require("./transactionService");
-const journalService = require("./journalService");
 
 function generatePurchaseCode() {
   const now = new Date();
@@ -114,14 +113,9 @@ const purchaseService = {
           : null,
     });
 
-    // Posting jurnal otomatis (Dr Persediaan, Cr Kas). Best-effort — lihat
-    // catatan desain di services/journalService.js.
-    try {
-      await journalService.postPurchaseJournal(purchase);
-    } catch (journalError) {
-      console.error("Gagal posting jurnal pembelian:", journalError.message);
-    }
-
+    // Jurnal (Dr Persediaan, Cr Kas/Utang Usaha) sudah diposting di dalam
+    // purchaseModel.createPurchase, dalam DB transaction yang sama dengan
+    // pembelian & perubahan stok — lihat catatan desain di journalService.js.
     return purchase;
   },
 

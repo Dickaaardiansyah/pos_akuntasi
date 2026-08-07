@@ -218,13 +218,24 @@ export function useProductFormPresenter(editProduct, onSuccess, onClose) {
       ? {
           ...EMPTY_PRODUCT_FORM,
           ...editProduct,
+          stock:
+            editProduct.stock === "" || editProduct.stock == null
+              ? ""
+              : Number(editProduct.stock),
+          min_stock:
+            editProduct.min_stock === "" || editProduct.min_stock == null
+              ? ""
+              : Number(editProduct.min_stock),
           price_wholesale: editProduct.price_wholesale ?? "",
           min_qty_wholesale: editProduct.min_qty_wholesale ?? "",
           additional_units: [
             ...(editProduct.additional_units || []).map((u) => ({
               unit_id: u.unit_id,
               unit_name: u.unit_name,
-              conversion_qty: u.conversion_qty,
+              conversion_qty:
+                u.conversion_qty === "" || u.conversion_qty == null
+                  ? ""
+                  : Number(u.conversion_qty),
               price: u.price ?? "",
               price_wholesale: u.price_wholesale ?? "",
               min_qty_wholesale: u.min_qty_wholesale ?? "",

@@ -9,13 +9,18 @@
 //           purchaseService, accountingService, cashRegisterService,
 //           stockOpnameService) setelah operasi utama berhasil disimpan.
 //
-// Keputusan desain penting: posting jurnal dipanggil SETELAH transaksi utama
-// berhasil (bukan dalam satu DB transaction yang sama), dan dibungkus
-// try/catch di sisi pemanggil. Jika posting jurnal gagal, operasi POS utama
-// (mis. checkout kasir) TETAP berhasil — hanya dicatat sebagai warning di
-// log server. Ini sengaja: kasir tidak boleh terhambat karena bug di modul
-// akuntansi. Trade-off-nya, jika ada kegagalan, jurnal untuk transaksi itu
-// perlu diinput manual lewat menu "Jurnal Manual".
+// Keputusan desain (revisi): posting jurnal sekarang berjalan DI DALAM DB
+// transaction yang sama dengan transaksi bisnisnya (checkout, pembelian,
+// pembayaran hutang/piutang, mutasi kas, modal, stock opname). Model terkait
+// membuka transaction(async (conn) => {...}) lalu mengirim `conn` tsb ke
+// fungsi postXxxJournal di bawah ini, yang meneruskannya sampai ke
+// journalModel.createEntry(). Karena semua query jalan di koneksi yang sama,
+// kalau posting jurnal gagal (mis. akun sistem hilang, jurnal tidak balance),
+// seluruh transaksi (termasuk perubahan stok/kas/piutang) ikut ROLLBACK —
+// tidak ada lagi kondisi "transaksi sukses tapi jurnal hilang". Kalau
+// pemanggil tidak mengirim `conn` (mis. "Jurnal Manual" dari halaman Jurnal
+// Umum, yang memang berdiri sendiri), fungsi-fungsi ini tetap jalan seperti
+// biasa dan membuka transaction sendiri.
 // ─────────────────────────────────────────────────────────────────────────────
 const journalModel = require("../models/journalModel");
 const { ValidationError, NotFoundError } = require("./productService");
@@ -88,6 +93,7 @@ const CASH_FLOW_ACTIVITY = {
   payable_payment: "operasi",
   manual: "operasi",
   capital: "pendanaan",
+  void: "operasi",
 };
 
 const CASH_FLOW_LABELS = {
@@ -101,6 +107,7 @@ const CASH_FLOW_LABELS = {
   payable_payment: "Pembayaran Hutang Supplier",
   manual: "Jurnal Manual Lainnya",
   capital: "Setoran / Penarikan Modal Usaha",
+  void: "Pembatalan Transaksi Penjualan",
 };
 
 const CASH_FLOW_SECTION_LABELS = {
@@ -215,6 +222,7 @@ const journalService = {
     source,
     createdBy,
     lines,
+    conn,
   }) {
     if (!lines || lines.length < 2) {
       throw new ValidationError(
@@ -266,7 +274,16 @@ const journalService = {
       source: source || "manual",
       createdBy,
       lines: resolvedLines,
+      conn,
     });
+    // Kalau posting ini menumpang transaksi DB milik pemanggil (conn dikirim),
+    // baris jurnal belum ter-commit di titik ini — jangan query balik pakai
+    // koneksi lain (bisa deadlock / belum kelihatan). Cukup kembalikan info
+    // dasarnya; detail lengkap tetap bisa diambil lewat getEntryDetail(id)
+    // setelah transaksi induk commit.
+    if (conn) {
+      return { id: result.id, entry_code: result.entryCode, ...result };
+    }
     return journalService.getEntryDetail(result.id);
   },
 
@@ -508,15 +525,15 @@ const journalService = {
 
   // ═════════════════════════════════════════════════════════════════════════
   // BAGIAN 2 — POSTING OTOMATIS per jenis transaksi
-  // Dipanggil dari service modul terkait. Semua fungsi ini best-effort: jika
-  // gagal, lempar error biasa — PEMANGGIL yang bertanggung jawab membungkus
-  // dengan try/catch supaya operasi utama tidak ikut gagal (lihat komentar
-  // di bagian atas file ini).
+  // Dipanggil dari model terkait, DI DALAM transaction DB yang sama (conn
+  // dikirim sebagai parameter terakhir). Kalau gagal, error dilempar apa
+  // adanya supaya transaction() di model melakukan rollback menyeluruh
+  // (lihat komentar di bagian atas file ini).
   // ═════════════════════════════════════════════════════════════════════════
 
   // 1) Penjualan (checkout kasir) — Dr Kas/Bank + Dr Diskon, Cr Penjualan;
   //    Dr HPP, Cr Persediaan (jika ada harga modal).
-  async postSaleJournal(tx) {
+  async postSaleJournal(tx, conn) {
     const lines = [];
 
     if (tx.payment_method === "open_bill") {
@@ -587,13 +604,99 @@ const journalService = {
       source: "auto",
       createdBy: tx.cashier_name,
       lines,
+      conn,
+    });
+  },
+
+  // 1a-void) Pembatalan (void) transaksi penjualan — jurnal KOREKSI/PEMBALIK,
+  // bukan menghapus jurnal penjualan asli (yang tetap tersimpan untuk jejak
+  // audit). Dibangun ulang dari snapshot transaksi (tx.items dsb, sama
+  // seperti postSaleJournal), lalu setiap baris debit/kredit-nya DITUKAR
+  // (dibalik), sehingga akun-akun yang tadinya bertambah karena penjualan
+  // ini kembali ke posisi semula:
+  //   - Kas/Bank / Piutang Usaha yang tadi di-debit → sekarang di-kredit
+  //   - Penjualan yang tadi di-kredit               → sekarang di-debit
+  //   - HPP yang tadi di-debit, Persediaan di-kredit → dibalik juga
+  // Dipanggil dari transactionModel.voidTransaction(), di dalam DB
+  // transaction yang sama dengan pengembalian stok & pembatalan piutang
+  // Open Bill terkait (conn diteruskan) — atomic, sama seperti alur
+  // checkout.
+  async postVoidSaleJournal(tx, reason, conn) {
+    const lines = [];
+
+    if (tx.payment_method === "open_bill") {
+      const dp = round2(Number(tx.payment_amount) || 0);
+      const piutang = round2(Number(tx.final_amount) - dp);
+      if (dp > 0) {
+        lines.push({
+          account_code: ACC.KAS,
+          credit: dp,
+          description: `Pembatalan uang muka (DP) penjualan Open Bill ${tx.transaction_code}`,
+        });
+      }
+      if (piutang > 0) {
+        lines.push({
+          account_code: ACC.PIUTANG,
+          credit: piutang,
+          description: `Pembatalan piutang Open Bill ${tx.transaction_code}`,
+        });
+      }
+    } else {
+      const kasCode = tx.payment_method === "cash" ? ACC.KAS : ACC.BANK;
+      lines.push({
+        account_code: kasCode,
+        credit: tx.final_amount,
+        description: `Pembatalan penjualan ${tx.transaction_code}`,
+      });
+    }
+
+    lines.push({
+      account_code: ACC.PENJUALAN,
+      debit: tx.total_amount,
+      description: `Pembatalan penjualan ${tx.transaction_code}`,
+    });
+    if (Number(tx.discount_amount) > 0) {
+      lines.push({
+        account_code: ACC.DISKON_PENJUALAN,
+        credit: tx.discount_amount,
+        description: `Pembatalan diskon penjualan ${tx.transaction_code}`,
+      });
+    }
+    const totalCost = round2(
+      (tx.items || []).reduce(
+        (s, i) => s + Number(i.unit_cost || 0) * Number(i.quantity || 0),
+        0,
+      ),
+    );
+    if (totalCost > 0) {
+      lines.push({
+        account_code: ACC.PERSEDIAAN,
+        debit: totalCost,
+        description: `Pengembalian stok — pembatalan ${tx.transaction_code}`,
+      });
+      lines.push({
+        account_code: ACC.HPP,
+        credit: totalCost,
+        description: `Pengembalian stok — pembatalan ${tx.transaction_code}`,
+      });
+    }
+    return journalService.postEntry({
+      entryDate: toLocalDatetime().slice(0, 10),
+      description: `Pembatalan transaksi ${tx.transaction_code}${reason ? ` — ${reason}` : ""}`,
+      referenceType: "void",
+      referenceId: tx.id,
+      referenceCode: tx.transaction_code,
+      source: "auto",
+      createdBy: tx.voided_by,
+      lines,
+      conn,
     });
   },
 
   // 1b) Pembayaran/cicilan Piutang Open Bill — Dr Kas/Bank, Cr Piutang Usaha.
-  // Dipanggil dari receivableService.recordPayment() setelah pembayaran
-  // tersimpan (best-effort, sama seperti postSaleJournal).
-  async postReceivablePaymentJournal(payment, receivable) {
+  // Dipanggil dari receivableModel.addPayment(), di dalam DB transaction
+  // yang sama dengan insert pembayaran (conn diteruskan) — atomic.
+  async postReceivablePaymentJournal(payment, receivable, conn) {
     const kasCode = payment.payment_method === "cash" ? ACC.KAS : ACC.BANK;
     const amount = round2(Number(payment.amount));
     if (amount <= 0) return null;
@@ -618,6 +721,7 @@ const journalService = {
       source: "auto",
       createdBy: payment.recorded_by,
       lines,
+      conn,
     });
   },
 
@@ -625,7 +729,7 @@ const journalService = {
   //    - tunai  → Cr Kas (dibayar langsung, tidak membuat hutang)
   //    - kredit → Cr Utang Usaha (faktur hutang dibuat di payables,
   //               lihat purchaseModel.createPurchase)
-  async postPurchaseJournal(purchase) {
+  async postPurchaseJournal(purchase, conn) {
     const isCredit = purchase.payment_method === "kredit";
     return journalService.postEntry({
       entryDate: purchase.purchase_date,
@@ -649,13 +753,14 @@ const journalService = {
             : `Pembelian ${purchase.purchase_code}`,
         },
       ],
+      conn,
     });
   },
 
   // 2b) Pembayaran/cicilan Hutang pembelian — Dr Utang Usaha, Cr Kas/Bank.
   // Dipanggil dari payableService.recordPayment() setelah pembayaran
   // tersimpan (best-effort, sama seperti postReceivablePaymentJournal).
-  async postPayablePaymentJournal(payment, payable) {
+  async postPayablePaymentJournal(payment, payable, conn) {
     const kasCode = payment.payment_method === "cash" ? ACC.KAS : ACC.BANK;
     const amount = round2(Number(payment.amount));
     if (amount <= 0) return null;
@@ -680,11 +785,12 @@ const journalService = {
       source: "auto",
       createdBy: payment.recorded_by,
       lines,
+      conn,
     });
   },
 
   // 3) Biaya operasional — Dr Beban (sesuai kategori), Cr Kas.
-  async postExpenseJournal(expense) {
+  async postExpenseJournal(expense, conn) {
     const accountCode = EXPENSE_CATEGORY_ACCOUNT[expense.category] || "5280";
     return journalService.postEntry({
       entryDate: expense.expense_date,
@@ -706,11 +812,12 @@ const journalService = {
           description: expense.description || "Biaya operasional",
         },
       ],
+      conn,
     });
   },
 
   // 4) Pergerakan kas kecil (cash in/out) di luar penjualan.
-  async postCashMovementJournal(movement, shiftCode) {
+  async postCashMovementJournal(movement, shiftCode, conn) {
     const entryDate = toLocalDatetime().slice(0, 10);
     if (movement.type === "out") {
       const accountCode =
@@ -736,6 +843,7 @@ const journalService = {
             description: movement.description || movement.category,
           },
         ],
+        conn,
       });
     }
     const accountCode =
@@ -760,11 +868,12 @@ const journalService = {
           description: movement.description || movement.category,
         },
       ],
+      conn,
     });
   },
 
   // 5) Penyesuaian selisih tutup kas (fisik vs sistem).
-  async postCashShiftCloseJournal(shift) {
+  async postCashShiftCloseJournal(shift, conn) {
     const diff = round2(Number(shift.difference));
     if (diff === 0) return null; // tidak ada selisih, tidak perlu jurnal
     const entryDate = toLocalDatetime().slice(0, 10);
@@ -803,13 +912,14 @@ const journalService = {
       source: "auto",
       createdBy: shift.closed_by,
       lines,
+      conn,
     });
   },
 
   // 6b) Modal Usaha — setoran (termasuk Modal Awal) & penarikan (prive).
   //     Setoran : Dr Kas/Bank,       Cr Modal Pemilik (3100)
   //     Penarikan: Dr Prive (3200),  Cr Kas/Bank
-  async postCapitalJournal(tx) {
+  async postCapitalJournal(tx, conn) {
     const kasCode = tx.target_account === "bank" ? ACC.BANK : ACC.KAS;
     const label =
       tx.type === "setoran"
@@ -854,11 +964,12 @@ const journalService = {
       source: "auto",
       createdBy: tx.recorded_by,
       lines,
+      conn,
     });
   },
 
   // 6) Penyesuaian stock opname (selisih nilai stok fisik vs sistem).
-  async postStockOpnameJournal(session) {
+  async postStockOpnameJournal(session, conn) {
     const diffValue = round2(Number(session.total_difference_value));
     if (diffValue === 0) return null;
     const lines =
@@ -896,6 +1007,7 @@ const journalService = {
       source: "auto",
       createdBy: session.recorded_by,
       lines,
+      conn,
     });
   },
 };

@@ -1,10 +1,12 @@
 // src/views/pages/Transactions.jsx
-import { Eye, X, Printer, Calendar, CalendarDays, Circle, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { Eye, X, Printer, Calendar, CalendarDays, Circle, ChevronDown, ChevronUp, RefreshCw, Ban } from "lucide-react";
 import { useTransactionsPresenter } from "../../presenters/useTransactionsPresenter";
 import { PageLoader, EmptyState, Badge } from "../components/UI";
 import { formatRupiah, formatDateTime, formatDate, formatSaleItemLabel } from "../../utils/format";
 
 const PAYMENT_LABEL = { cash: "Tunai", debit: "Debit/Kredit", qris: "QRIS", transfer: "Transfer" };
+const STATUS_LABEL = { completed: "Selesai", cancelled: "Dibatalkan", pending: "Pending" };
+const STATUS_BADGE = { completed: "green", cancelled: "red", pending: "orange" };
 
 const QUICK_FILTERS = [
   { value: "today", label: "Hari Ini", icon: Calendar },
@@ -61,6 +63,12 @@ export default function Transactions() {
             <option value="qris">QRIS</option>
           </select>
 
+          <select className="form-select tx-method-select" value={t.statusFilter} onChange={(e) => t.setStatusFilter(e.target.value)}>
+            <option value="completed">Selesai</option>
+            <option value="cancelled">Dibatalkan</option>
+            <option value="all">Semua Status</option>
+          </select>
+
           <button className="btn btn-ghost btn-sm" onClick={t.resetFilters}>Reset</button>
         </div>
 
@@ -93,7 +101,7 @@ export default function Transactions() {
                       <div className="table-container tx-day-table">
                         <table>
                           <thead>
-                            <tr><th>Kode</th><th>Waktu</th><th>Kasir</th><th>Metode</th><th>Total</th><th></th></tr>
+                            <tr><th>Kode</th><th>Waktu</th><th>Kasir</th><th>Metode</th><th>Status</th><th>Total</th><th></th></tr>
                           </thead>
                           <tbody>
                             {group.transactions.map((tx) => (
@@ -102,9 +110,17 @@ export default function Transactions() {
                                 <td className="text-sm">{formatDateTime(tx.created_at)}</td>
                                 <td>{tx.cashier_name}</td>
                                 <td><Badge variant="blue">{PAYMENT_LABEL[tx.payment_method] || tx.payment_method}</Badge></td>
-                                <td className="font-mono font-bold">{formatRupiah(tx.final_amount)}</td>
+                                <td><Badge variant={STATUS_BADGE[tx.status] || "blue"}>{STATUS_LABEL[tx.status] || tx.status}</Badge></td>
+                                <td className={`font-mono font-bold${tx.status === "cancelled" ? " text-muted" : ""}`} style={tx.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>
+                                  {formatRupiah(tx.final_amount)}
+                                </td>
                                 <td>
-                                  <button className="btn btn-ghost btn-icon btn-sm" onClick={() => t.viewDetail(tx.id)}><Eye size={14} /></button>
+                                  <button className="btn btn-ghost btn-icon btn-sm" onClick={() => t.viewDetail(tx.id)} title="Lihat detail"><Eye size={14} /></button>
+                                  {tx.status === "completed" && (
+                                    <button className="btn btn-ghost btn-icon btn-sm" onClick={() => t.openVoidModal(tx)} title="Batalkan transaksi">
+                                      <Ban size={14} />
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -148,11 +164,62 @@ export default function Transactions() {
               <div className="statement-row statement-row--total"><span>Total</span><span className="statement-value">{formatRupiah(t.selected.final_amount)}</span></div>
               <div className="statement-row"><span>Dibayar</span><span className="statement-value">{formatRupiah(t.selected.payment_amount)}</span></div>
               <div className="statement-row"><span>Kembalian</span><span className="statement-value">{formatRupiah(t.selected.change_amount)}</span></div>
+              {t.selected.status === "cancelled" && (
+                <>
+                  <div className="divider" />
+                  <div className="statement-row"><span>Status</span><Badge variant="red">Dibatalkan</Badge></div>
+                  {t.selected.void_reason && (
+                    <div className="statement-row"><span>Alasan</span><span>{t.selected.void_reason}</span></div>
+                  )}
+                </>
+              )}
             </div>
             <div className="modal-footer">
               <button className="btn btn-ghost" onClick={t.closeDetail}>Tutup</button>
+              {t.selected.status === "completed" && (
+                <button className="btn btn-danger" onClick={() => t.openVoidModal(t.selected)}>
+                  <Ban size={14} /> Batalkan
+                </button>
+              )}
               <button className="btn btn-primary" onClick={() => t.printReceipt(t.selected)}>
                 <Printer size={14} /> Cetak Struk
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {t.voidTarget && (
+        <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && t.closeVoidModal()}>
+          <div className="modal modal--small">
+            <div className="modal-header">
+              <h2 className="modal-title">Batalkan Transaksi</h2>
+              <button className="btn btn-ghost btn-icon btn-sm" onClick={t.closeVoidModal} disabled={t.voidLoading}><X size={16} /></button>
+            </div>
+            <div className="modal-body">
+              <p className="ui-confirm-dialog__message">
+                Transaksi <strong className="font-mono">{t.voidTarget.transaction_code}</strong> senilai{" "}
+                <strong>{formatRupiah(t.voidTarget.final_amount)}</strong> akan dibatalkan. Stok akan
+                dikembalikan otomatis, jurnal koreksi akan diposting, dan piutang Open Bill terkait
+                (jika ada) akan ikut dibatalkan. Tindakan ini tidak dapat dibatalkan kembali.
+              </p>
+              <div className="form-group">
+                <label className="form-label">Alasan Pembatalan *</label>
+                <textarea
+                  className="form-input"
+                  rows={3}
+                  placeholder="mis. salah input jumlah, pelanggan batal beli, salah scan produk..."
+                  value={t.voidReason}
+                  onChange={(e) => t.setVoidReason(e.target.value)}
+                  disabled={t.voidLoading}
+                  autoFocus
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button className="btn btn-ghost" onClick={t.closeVoidModal} disabled={t.voidLoading}>Batal</button>
+              <button className="btn btn-danger" onClick={t.confirmVoid} disabled={t.voidLoading || !t.voidReason.trim()}>
+                {t.voidLoading ? "Memproses..." : "Ya, Batalkan Transaksi"}
               </button>
             </div>
           </div>

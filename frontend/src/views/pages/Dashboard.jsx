@@ -1,6 +1,6 @@
 // src/views/pages/Dashboard.jsx
 import { Link, useNavigate } from "react-router-dom";
-import { DollarSign, ShoppingCart, TrendingUp, TrendingDown, Package, AlertTriangle, FileBarChart2, CalendarRange, Wallet, Boxes, Receipt, MinusCircle, Award, CalendarDays, CircleDot, FileDown, FileSpreadsheet } from "lucide-react";
+import { DollarSign, ShoppingCart, TrendingUp, TrendingDown, Package, AlertTriangle, FileBarChart2, CalendarRange, Wallet, Boxes, Receipt, CreditCard, MinusCircle, Award, CalendarDays, CircleDot, FileDown, FileSpreadsheet } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import toast from "react-hot-toast";
 import {
@@ -131,6 +131,15 @@ function todayStr() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function StatsSectionLabel({ icon: Icon, title }) {
+  return (
+    <div className="dashboard-stats-label">
+      <Icon size={13} />
+      {title}
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const navigate = useNavigate();
   const {
@@ -190,6 +199,7 @@ export default function Dashboard() {
           onExportPdf={handleExportPdf} onExportExcel={handleExportExcel}
         />
 
+        <StatsSectionLabel icon={TrendingUp} title="Penjualan & Laba" />
         <div className="stats-grid">
           <StatCard
             icon={DollarSign} tone="blue" label="Pendapatan Hari Ini"
@@ -218,13 +228,19 @@ export default function Dashboard() {
             onClick={() => goToTransactions(range.start, range.end)}
           />
           <StatCard
-            icon={TrendingUp} tone="green" label={`Laba Kotor (${range.label})`}
+            icon={TrendingUp} tone={!loadingIncome && incomeStatement && incomeStatement.gross_profit < 0 ? "red" : "green"}
+            label={`Laba Kotor (${range.label})`}
             value={loadingIncome || !incomeStatement ? "..." : formatRupiah(incomeStatement.gross_profit)}
+            valueTone={!loadingIncome && incomeStatement ? (incomeStatement.gross_profit < 0 ? "negative" : "positive") : undefined}
           />
           <StatCard
             icon={MinusCircle} tone="red" label={`Total Pengeluaran (${range.label})`}
             value={loadingPeriod || !periodSummary ? "..." : formatRupiah(periodSummary.expensesTotal)}
           />
+        </div>
+
+        <StatsSectionLabel icon={Wallet} title="Kas, Piutang, Hutang & Stok" />
+        <div className="stats-grid mb-3">
           <StatCard
             icon={Wallet} tone={summary.cashShiftOpen ? "blue" : "orange"} label="Saldo Kas"
             value={formatRupiah(summary.cashBalance)}
@@ -234,13 +250,22 @@ export default function Dashboard() {
           <StatCard
             icon={Boxes} tone="purple" label="Nilai Persediaan"
             value={formatRupiah(summary.inventoryValueAtCost)}
-            change="Dihitung dari stok x harga modal" changeTone="neutral"
+            change="Posisi saat ini: stok x harga modal rata-rata terkini" changeTone="neutral"
+            tooltip="Dihitung dari harga modal rata-rata bergerak (moving average) saat ini, bukan akumulasi HPP historis. Karena harga modal tiap produk terus diperbarui setiap ada pembelian baru, angka ini wajar berbeda dari total HPP di Laporan Laba Rugi periode berjalan."
           />
           <StatCard
             icon={Receipt} tone={summary.receivablesOverdue > 0 ? "red" : "cyan"} label="Piutang Belum Tertagih"
             value={formatRupiah(summary.receivablesOutstanding)}
             change={summary.receivablesOverdue > 0 ? `${formatRupiah(summary.receivablesOverdue)} jatuh tempo` : "Tidak ada yang jatuh tempo"}
             changeTone={summary.receivablesOverdue > 0 ? "negative" : "positive"}
+            onClick={() => navigate("/piutang")}
+          />
+          <StatCard
+            icon={CreditCard} tone={summary.payablesOverdue > 0 ? "red" : "orange"} label="Hutang Belum Dibayar"
+            value={formatRupiah(summary.payablesOutstanding)}
+            change={summary.payablesOverdue > 0 ? `${formatRupiah(summary.payablesOverdue)} jatuh tempo` : "Tidak ada yang jatuh tempo"}
+            changeTone={summary.payablesOverdue > 0 ? "negative" : "positive"}
+            onClick={() => navigate("/utang")}
           />
           <StatCard
             icon={AlertTriangle} tone={summary.lowStockCount > 0 ? "orange" : "green"}
@@ -295,7 +320,7 @@ export default function Dashboard() {
                   <span className="statement-label">Pendapatan Bersih</span>
                   <span className="statement-value">{formatRupiah(incomeStatement.revenue.net_sales)}</span>
                 </div>
-                <div className="statement-row">
+                <div className={`statement-row ${incomeStatement.gross_profit >= 0 ? "statement-row--positive" : "statement-row--negative"}`}>
                   <span className="statement-label">Laba Kotor</span>
                   <span className="statement-value">{formatRupiah(incomeStatement.gross_profit)}</span>
                 </div>
@@ -339,7 +364,7 @@ export default function Dashboard() {
                           <div className="dashboard-rank-item__title">{p.name}</div>
                           <div className="dashboard-rank-item__value">{formatRupiah(p.revenue)}</div>
                         </div>
-                        <div className="dashboard-rank-item__subtitle">{p.category} · {formatQty(p.qty)} unit terjual</div>
+                        <div className="dashboard-rank-item__subtitle">{p.category} · {formatQty(p.qty)} {p.base_unit || "unit"} terjual</div>
                         <RankBar value={p.revenue} max={maxRevenue} />
                       </div>
                     </div>

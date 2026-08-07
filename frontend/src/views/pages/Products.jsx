@@ -223,7 +223,21 @@ function ProductFormModal({ editProduct, categories, units, onCreateCategory, on
                   value={f.form.cost_price === "" || f.form.cost_price == null ? "" : formatRupiahInput(f.form.cost_price)}
                   onChange={(e) => f.setField("cost_price", e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
                 />
-                <div className="form-hint">Dipakai untuk hitung laba &amp; laporan Laba Rugi</div>
+                <div className="form-hint">
+                  Dipakai untuk hitung laba &amp; laporan Laba Rugi. Nilai ini normalnya dihitung otomatis
+                  sebagai rata-rata bergerak setiap ada pembelian masuk — ubah manual di sini hanya untuk
+                  koreksi data awal, karena perubahan manual akan ikut jadi dasar perhitungan rata-rata
+                  pembelian berikutnya.
+                </div>
+                {editProduct && editProduct.id != null &&
+                  f.form.cost_price !== "" && f.form.cost_price != null &&
+                  Number(f.form.cost_price) !== Number(editProduct.cost_price || 0) && (
+                    <div className="form-hint form-hint--warning">
+                      ⚠️ Anda mengubah Harga Modal secara manual dari {formatRupiah(editProduct.cost_price || 0)}
+                      {" "}menjadi {formatRupiah(f.form.cost_price)}. Ini akan menimpa hasil perhitungan rata-rata
+                      bergerak dari riwayat pembelian sebelumnya.
+                    </div>
+                )}
               </div>
 
               <div className="form-group">
@@ -421,22 +435,22 @@ function BaseUnitRow({
             Harga Eceran <span className="text-danger">*</span>
           </label>
           <input
-            type="number"
-            min="0"
+            type="text"
+            inputMode="numeric"
             className="form-input"
-            value={price}
-            onChange={(e) => onPriceChange(e.target.value)}
+            value={price === "" || price == null ? "" : formatRupiahInput(price)}
+            onChange={(e) => onPriceChange(e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
             placeholder="0"
           />
         </div>
         <div className="unit-conversion-row__price-field">
           <label className="form-label form-label--sm">Harga Grosir (opsional)</label>
           <input
-            type="number"
-            min="0"
+            type="text"
+            inputMode="numeric"
             className="form-input"
-            value={priceWholesale}
-            onChange={(e) => onPriceWholesaleChange(e.target.value)}
+            value={priceWholesale === "" || priceWholesale == null ? "" : formatRupiahInput(priceWholesale)}
+            onChange={(e) => onPriceWholesaleChange(e.target.value === "" ? "" : parseRupiahInput(e.target.value))}
             placeholder="Kosongkan jika tidak ada"
           />
         </div>
@@ -501,7 +515,7 @@ function VariantRow({ row, onChange, onRemove, canRemove }) {
             placeholder="Kosongkan jika tidak ada"
           />
         </div>
-        <div className="form-group" style={{ flex: "0 1 100px", marginBottom: 0 }}>
+        <div className="form-group" style={{ flex: "0 1 140px", marginBottom: 0 }}>
           <label className="form-label form-label--sm">
             Min. Grosir {row.price_wholesale ? <span className="text-danger">*</span> : null}
           </label>
@@ -514,6 +528,12 @@ function VariantRow({ row, onChange, onRemove, canRemove }) {
             placeholder={row.price_wholesale ? "mis. 3" : "-"}
             disabled={!row.price_wholesale}
           />
+          {row.price_wholesale && row.min_qty_wholesale ? (
+            <div className="form-hint">
+              Dihitung per baris "{row.name || "varian ini"}" — bukan dikonversi ke satuan dasar.
+              Beli {row.min_qty_wholesale}× {row.name || "varian ini"} baru harga grosir aktif.
+            </div>
+          ) : null}
         </div>
         <div className="form-group" style={{ flex: "1 1 120px", marginBottom: 0 }}>
           <label className="form-label form-label--sm">Barcode (opsional)</label>

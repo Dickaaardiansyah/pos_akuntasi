@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useCashRegisterPresenter } from "../../presenters/useCashRegisterPresenter";
 import { useAuth } from "../../context/AuthContext";
-import { PageLoader, EmptyState, Pagination, Badge } from "../components/UI";
+import { PageLoader, EmptyState, Pagination, Badge, RupiahInput } from "../components/UI";
 import { OpenShiftModal, CloseShiftModal } from "../components/ShiftModals";
 import NoShiftScreen from "../components/NoShiftScreen";
 import { formatRupiah, formatDateTime } from "../../utils/format";
@@ -23,9 +23,10 @@ const TABS = [
 export default function CashRegister() {
   const cr = useCashRegisterPresenter();
   const { isAdmin } = useAuth();
-  // Riwayat lintas-shift (semua kasir) khusus admin — kasir hanya melihat &
-  // mengelola sesi kas miliknya sendiri yang sedang berjalan ("Biaya").
-  const tabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "riwayat");
+  // Admin tidak diizinkan akses "Kas Berjalan" sama sekali — kas kecil
+  // adalah tanggung jawab kasir yang sedang bertugas. Admin hanya bisa
+  // melihat riwayat sesi kas yang sudah ditutup (lintas kasir) & rekapnya.
+  const tabs = isAdmin ? TABS.filter((t) => t.id !== "kas") : TABS.filter((t) => t.id !== "riwayat");
 
   return (
     <div className="fade-in">
@@ -43,7 +44,7 @@ export default function CashRegister() {
           ))}
         </div>
 
-        {cr.tab === "kas" && (cr.loading ? <PageLoader /> : <KasBerjalan cr={cr} />)}
+        {!isAdmin && cr.tab === "kas" && (cr.loading ? <PageLoader /> : <KasBerjalan cr={cr} />)}
         {isAdmin && cr.tab === "riwayat" && <RiwayatTutupKas cr={cr} />}
       </div>
 
@@ -54,6 +55,7 @@ export default function CashRegister() {
 
 // ─── Tab: Kas Berjalan ──────────────────────────────────────────────────────
 function KasBerjalan({ cr }) {
+  const { isAdmin } = useAuth();
   const [showIn, setShowIn] = useState(false);
   const [showOut, setShowOut] = useState(false);
   const [showClose, setShowClose] = useState(false);
@@ -62,7 +64,7 @@ function KasBerjalan({ cr }) {
   if (!cr.shift) {
     return (
       <>
-        <NoShiftScreen onStart={() => setShowOpen(true)} />
+        <NoShiftScreen isAdmin={isAdmin} onStart={() => setShowOpen(true)} />
         {showOpen && (
           <OpenShiftModal
             opening={cr.opening}
@@ -98,16 +100,31 @@ function KasBerjalan({ cr }) {
         <div className="mutation-summary__card">
           <div className="mutation-summary__label">Estimasi Saldo Kas Saat Ini</div>
           <div className="mutation-summary__value">{formatRupiah(s.expected_balance)}</div>
-          <div className="mutation-summary__sub">Modal awal + penjualan tunai + kas masuk − kas keluar</div>
+          <div className="mutation-summary__sub">Modal awal + penjualan tunai (termasuk DP Open Bill) + kas masuk − kas keluar</div>
         </div>
+      </div>
+
+      <div className="ui-alert-note">
+        Catatan: saldo di atas hanya mencakup penjualan tunai &amp; kas masuk/keluar sesi ini.
+        Transaksi lain yang juga memakai kas fisik — pembayaran piutang tunai, pembelian tunai
+        ke supplier, pembayaran utang tunai, atau setoran/prive modal tunai — <strong>tidak</strong>
+        {" "}termasuk di sini. Kalau transaksi itu memakai laci kas yang sama, catat manual sebagai
+        kas masuk/keluar supaya saldo tetap akurat.
       </div>
 
       <div className="flex gap-3 mb-4" style={{ flexWrap: "wrap" }}>
         <button className="btn btn-success" onClick={() => setShowIn(true)}><PlusCircle size={16} /> Kas Masuk</button>
         <button className="btn btn-danger" onClick={() => setShowOut(true)}><MinusCircle size={16} /> Kas Keluar</button>
-        <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setShowClose(true)}>
-          <Lock size={16} /> Tutup Kas
-        </button>
+        {/* Tutup kas dibatasi khusus kasir di backend (authorize("cashier")
+            pada routes/cashRegister.routes.js) — admin bisa memantau sesi
+            kas yang sedang berjalan (mis. dibuka kasir lain) di sini, tapi
+            tombolnya disembunyikan supaya tidak mencoba aksi yang pasti
+            ditolak server. */}
+        {!isAdmin && (
+          <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setShowClose(true)}>
+            <Lock size={16} /> Tutup Kas
+          </button>
+        )}
       </div>
 
       <div className="card">
@@ -156,7 +173,7 @@ function KasBerjalan({ cr }) {
           onClose={() => setShowOut(false)}
         />
       )}
-      {showClose && (
+      {showClose && !isAdmin && (
         <CloseShiftModal
           shift={s} closing={cr.closing}
           onSubmit={async (form) => { const ok = await cr.closeShift(form); if (ok) setShowClose(false); }}
@@ -189,7 +206,7 @@ function MovementModal({ title, type, categories, submitting, onSubmit, onClose 
           </div>
           <div className="form-group">
             <label className="form-label">Jumlah (Rp)</label>
-            <input type="number" className="form-input" placeholder="Contoh: 10000" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <RupiahInput placeholder="Contoh: 10.000" value={amount} onChange={(v) => setAmount(v)} />
           </div>
           <div className="form-group">
             <label className="form-label">Keterangan (opsional)</label>

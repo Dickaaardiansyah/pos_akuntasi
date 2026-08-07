@@ -11,8 +11,8 @@ import {
   usePayableFormPresenter,
   usePayablePaymentPresenter,
 } from "../../presenters/usePayablesPresenter";
-import { PageLoader, EmptyState, SearchInput, Badge, StatCard } from "../components/UI";
-import { formatRupiah, formatDate } from "../../utils/format";
+import { PageLoader, EmptyState, SearchInput, Badge, StatCard, RupiahInput } from "../components/UI";
+import { formatRupiah, formatDate, formatQty } from "../../utils/format";
 
 const TABS = [
   { id: "unpaid", label: "Faktur Belum Lunas", icon: FileText },
@@ -319,7 +319,7 @@ function PayableDetailModal({ mode, data, loading, onPay, onClose }) {
                       {data.items.map((it) => (
                         <tr key={it.id}>
                           <td>{it.product_name}{it.unit ? ` (${it.unit})` : ""}</td>
-                          <td>{it.quantity}</td>
+                          <td>{formatQty(it.quantity)}</td>
                           <td className="font-mono">{formatRupiah(it.unit_cost)}</td>
                           <td className="font-mono">{formatRupiah(it.subtotal_cost)}</td>
                         </tr>
@@ -409,11 +409,11 @@ function PayableFormModal({ suppliers, onSuccess, onClose }) {
             <div className="grid-2">
               <div className="form-group">
                 <label className="form-label">Jumlah Utang *</label>
-                <input type="number" min="0" className="form-input" value={f.form.amount} onChange={(e) => f.setField("amount", e.target.value)} placeholder="0" />
+                <RupiahInput value={f.form.amount} onChange={(v) => f.setField("amount", v)} />
               </div>
               <div className="form-group">
                 <label className="form-label">Sudah Dibayar (DP)</label>
-                <input type="number" min="0" className="form-input" value={f.form.paid_amount} onChange={(e) => f.setField("paid_amount", e.target.value)} placeholder="0" />
+                <RupiahInput value={f.form.paid_amount} onChange={(v) => f.setField("paid_amount", v)} />
               </div>
             </div>
             <div className="grid-2">
@@ -458,7 +458,11 @@ function PayablePaymentModal({ payable, onSuccess, onClose }) {
             </p>
             <div className="form-group">
               <label className="form-label">Jumlah Dibayar *</label>
-              <input type="number" min="0" max={f.sisa} className="form-input" value={f.form.amount} onChange={(e) => f.setField("amount", e.target.value)} autoFocus />
+              <RupiahInput
+                value={f.form.amount}
+                onChange={(v) => f.setField("amount", v === "" ? "" : Math.min(v, f.sisa))}
+                autoFocus
+              />
             </div>
             <div className="grid-2">
               <div className="form-group">

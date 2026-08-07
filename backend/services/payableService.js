@@ -7,7 +7,6 @@
 const payableModel = require("../models/payableModel");
 const purchaseModel = require("../models/purchaseModel");
 const { ValidationError, NotFoundError } = require("./productService");
-const journalService = require("./journalService");
 
 function computeStatus(amount, paidAmount) {
   if (paidAmount <= 0) return "belum_lunas";
@@ -105,9 +104,23 @@ const payableService = {
     return payableModel.findById(result.insertId);
   },
 
+  // Hutang boleh dihapus HANYA kalau belum pernah ada pembayaran tercatat
+  // (paid_amount = 0) dan bukan hasil auto-generate dari pembelian kredit
+  // (purchase_id kosong) — alasan sama seperti receivableService.remove():
+  // payable_payments ikut CASCADE terhapus, entri jurnal (Dr Utang, Cr Kas)
+  // yang sudah diposting tidak ikut terhapus/dibatalkan, dan hutang dari
+  // pembelian kredit sudah tercatat di jurnal pembelian sejak awal.
   async remove(id) {
     const existing = await payableModel.findById(id);
     if (!existing) throw new NotFoundError("Hutang tidak ditemukan");
+    if (parseFloat(existing.paid_amount) > 0)
+      throw new ValidationError(
+        "Hutang yang sudah ada pembayaran tidak dapat dihapus, karena akan membuat saldo jurnal tidak sinkron. Hapus/koreksi pembayarannya dulu, atau gunakan jurnal manual untuk penyesuaian.",
+      );
+    if (existing.purchase_id)
+      throw new ValidationError(
+        "Hutang ini tertaut ke pembelian kredit dan sudah tercatat di jurnal pembelian — tidak dapat dihapus langsung. Batalkan/koreksi lewat pembelian terkait, atau gunakan jurnal manual.",
+      );
     await payableModel.remove(id);
   },
 
@@ -132,7 +145,7 @@ const payableService = {
       payload.payment_date || new Date().toISOString().slice(0, 10);
 
     await payableModel.addPayment(
-      id,
+      payable,
       {
         amount: amt,
         paymentDate,
@@ -144,26 +157,10 @@ const payableService = {
       newStatus,
     );
 
-    // Posting jurnal otomatis (Dr Utang Usaha, Cr Kas/Bank) — best-effort,
-    // sama seperti pola postReceivablePaymentJournal: kegagalan di sini
-    // TIDAK membatalkan pembayaran yang sudah tersimpan.
-    try {
-      await journalService.postPayablePaymentJournal(
-        {
-          amount: amt,
-          payment_date: paymentDate,
-          payment_method: payload.payment_method,
-          recorded_by: payload.recorded_by,
-        },
-        payable,
-      );
-    } catch (journalError) {
-      console.error(
-        "Gagal posting jurnal pembayaran hutang:",
-        journalError.message,
-      );
-    }
-
+    // Jurnal (Dr Utang Usaha, Cr Kas/Bank) sudah diposting di dalam
+    // payableModel.addPayment, dalam DB transaction yang sama dengan insert
+    // pembayaran & update paid_amount/status — lihat catatan desain di
+    // journalService.js. Kalau jurnal gagal, semuanya ikut rollback.
     return payableModel.findById(id);
   },
 

@@ -26,6 +26,14 @@ function createPool() {
 
     timezone: "+07:00",
     charset: "utf8mb4",
+
+    // Tanpa ini, kolom DECIMAL (stock, physical_stock, quantity, harga, dst.)
+    // dikembalikan mysql2 sebagai STRING berpadding, mis. 222.25 → "222.250".
+    // Kalau string itu langsung dirender di UI tanpa parseFloat/format, akan
+    // terbaca sebagai "222 ribu 250" dalam notasi angka Indonesia — sangat
+    // membingungkan & pernah bikin salah baca stok. decimalNumbers: true
+    // membuat driver otomatis mengonversinya jadi JS number di semua query.
+    decimalNumbers: true,
   });
 
   return pool;

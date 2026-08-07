@@ -245,7 +245,8 @@ export function useReportsPresenter() {
   // ── Sorting sisi klien untuk tabel produk (data sudah di-fetch, tinggal urut ulang) ──
   const sortedSalesTopProducts = useMemo(() => {
     const arr = [...(salesReport?.topProducts || [])];
-    if (salesSort === "qty") arr.sort((a, b) => b.total_qty - a.total_qty);
+    if (salesSort === "qty")
+      arr.sort((a, b) => b.total_qty_base - a.total_qty_base);
     else if (salesSort === "name")
       arr.sort((a, b) => a.name.localeCompare(b.name, "id"));
     else arr.sort((a, b) => b.total_revenue - a.total_revenue);
@@ -266,7 +267,7 @@ export function useReportsPresenter() {
     if (profitSort === "revenue")
       arr.sort((a, b) => b.total_revenue - a.total_revenue);
     else if (profitSort === "qty")
-      arr.sort((a, b) => b.total_qty - a.total_qty);
+      arr.sort((a, b) => b.total_qty_base - a.total_qty_base);
     else if (profitSort === "margin")
       arr.sort((a, b) => b.margin_percent - a.margin_percent);
     else if (profitSort === "name")

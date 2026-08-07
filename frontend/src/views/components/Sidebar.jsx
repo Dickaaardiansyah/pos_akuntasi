@@ -91,8 +91,10 @@ export default function Sidebar({ open, onNavigate }) {
       <div style={{ padding: 12 }}>
         {/* Tombol "Selesai Shift" langsung di sidebar — kasir tidak perlu lagi
             pindah ke halaman Biaya/Kas Kecil hanya untuk menutup kas. Hanya
-            muncul kalau memang ada sesi kas yang sedang berjalan. */}
-        {shift && (
+            muncul kalau memang ada sesi kas yang sedang berjalan DAN yang
+            login adalah kasir — admin tidak diberi akses tutup kas (lihat
+            authorize("cashier") di routes/cashRegister.routes.js). */}
+        {shift && role !== "admin" && (
           <button className="sidebar-shift-btn" onClick={() => setShowClose(true)}>
             <Lock size={15} /> Selesai Shift
           </button>

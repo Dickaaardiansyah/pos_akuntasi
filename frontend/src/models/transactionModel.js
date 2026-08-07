@@ -5,6 +5,7 @@ export const transactionModel = {
   checkout: (payload) => httpClient.post("/transactions", payload),
   list: (params) => httpClient.get("/transactions", params),
   getById: (id) => httpClient.get(`/transactions/${id}`),
+  void: (id, reason) => httpClient.post(`/transactions/${id}/void`, { reason }),
   getSalesReport: (params) => httpClient.get("/reports/sales", params),
   getSalesByCustomerReport: (params) =>
     httpClient.get("/reports/sales-by-customer", params),
