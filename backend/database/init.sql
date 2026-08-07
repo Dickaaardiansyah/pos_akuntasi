@@ -8,6 +8,18 @@
 --   • transaction_items.unit_cost ditambahkan — menyimpan snapshot harga
 --     modal saat transaksi terjadi, agar Laporan Laba Rugi (HPP) tetap
 --     akurat meskipun harga modal produk berubah di kemudian hari.
+--   • products.stock/min_stock, transaction_items.quantity, dan
+--     stock_history.quantity/previous_stock/new_stock memakai
+--     DECIMAL(15,3) (bukan INT) sejak awal, supaya produk dengan satuan
+--     pecahan (mis. 0,25 kg, 0,5 liter) bisa langsung didukung tanpa
+--     perlu menjalankan migration tambahan pada instalasi baru.
+--
+--  Untuk instalasi BARU: cukup jalankan init.sql lalu file-file modul
+--  di database/ (purchase.sql, stock_opname.sql, product_options.sql,
+--  dst. — lihat database/DATABASE_SETUP.md untuk urutan lengkap).
+--  File 01_decimal_stock_qty.sql dan 02_decimal_stock_qty.sql HANYA
+--  perlu dijalankan untuk meng-upgrade database LAMA yang dibuat
+--  sebelum perubahan ini (skema lama masih INT).
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS pos_refactor
@@ -33,8 +45,8 @@ CREATE TABLE IF NOT EXISTS products (
   category_id  INT UNSIGNED,
   price        DECIMAL(15,2) NOT NULL DEFAULT 0,
   cost_price   DECIMAL(15,2) NOT NULL DEFAULT 0,
-  stock        INT NOT NULL DEFAULT 0,
-  min_stock    INT NOT NULL DEFAULT 5,
+  stock        DECIMAL(15,3) NOT NULL DEFAULT 0,
+  min_stock    DECIMAL(15,3) NOT NULL DEFAULT 5,
   unit         VARCHAR(20) DEFAULT 'pcs',
   image_url    VARCHAR(500),
   is_active    TINYINT(1) DEFAULT 1,
@@ -68,7 +80,7 @@ CREATE TABLE IF NOT EXISTS transaction_items (
   product_id       INT UNSIGNED NOT NULL,
   product_name     VARCHAR(200) NOT NULL,
   product_barcode  VARCHAR(50)  NOT NULL,
-  quantity         INT NOT NULL DEFAULT 1,
+  quantity         DECIMAL(15,3) NOT NULL DEFAULT 1,
   unit_price       DECIMAL(15,2) NOT NULL,
   unit_cost        DECIMAL(15,2) NOT NULL DEFAULT 0 COMMENT 'Snapshot harga modal saat transaksi — dasar perhitungan HPP/COGS',
   discount         DECIMAL(15,2) NOT NULL DEFAULT 0,
@@ -83,9 +95,9 @@ CREATE TABLE IF NOT EXISTS stock_history (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   product_id      INT UNSIGNED NOT NULL,
   type            ENUM('in','out','adjustment') NOT NULL,
-  quantity        INT NOT NULL,
-  previous_stock  INT NOT NULL,
-  new_stock       INT NOT NULL,
+  quantity        DECIMAL(15,3) NOT NULL,
+  previous_stock  DECIMAL(15,3) NOT NULL,
+  new_stock       DECIMAL(15,3) NOT NULL,
   reference       VARCHAR(100),
   notes           TEXT,
   created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,

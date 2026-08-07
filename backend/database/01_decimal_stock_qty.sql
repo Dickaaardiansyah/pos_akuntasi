@@ -2,6 +2,12 @@
 -- Migration: Model B — stok & qty desimal + pastikan kolom opsi
 -- Jalankan SETELAH init.sql, units_pricing.sql, product_options.sql
 -- Aman dijalankan ulang (IF NOT EXISTS / MODIFY idempotent).
+--
+-- CATATAN: init.sql, purchase.sql, dan stock_opname.sql versi terbaru
+-- sudah mendeklarasikan kolom stok/qty ini sebagai DECIMAL(15,3) sejak
+-- awal. Untuk INSTALASI BARU, migration ini TIDAK wajib dijalankan lagi
+-- (menjalankannya tetap aman/no-op karena idempotent). Migration ini
+-- hanya wajib untuk meng-upgrade database LAMA yang skemanya masih INT.
 -- ============================================================
 
 USE pos_refactor;

@@ -7,6 +7,12 @@
 -- terpotong/dibulatkan saat disimpan ke previous_stock/new_stock,
 -- dan rekap selisih per sesi opname jadi tidak akurat.
 -- Jalankan SETELAH 01_decimal_stock_qty.sql. Aman dijalankan ulang.
+--
+-- CATATAN: purchase.sql dan stock_opname.sql versi terbaru sudah
+-- mendeklarasikan kolom-kolom ini sebagai DECIMAL(15,3) sejak awal.
+-- Untuk INSTALASI BARU, migration ini TIDAK wajib dijalankan lagi
+-- (aman/no-op jika dijalankan). Hanya wajib untuk meng-upgrade
+-- database LAMA yang skemanya masih INT.
 -- ============================================================
 
 USE pos_refactor;

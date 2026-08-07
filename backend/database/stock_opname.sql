@@ -8,6 +8,9 @@
 --     mutasi stok (penjualan, pembelian, opname, penyesuaian manual)
 --     tercatat siapa penanggung jawabnya — dibutuhkan oleh laporan
 --     Mutasi Stok.
+--   • system_stock, physical_stock, difference, dan total_difference_qty
+--     memakai DECIMAL(15,3) supaya konsisten dengan products.stock
+--     (mendukung opname produk curah dalam satuan pecahan, mis. 0,5 kg).
 -- ============================================================
 
 USE pos_refactor;
@@ -28,7 +31,7 @@ CREATE TABLE IF NOT EXISTS stock_opname_sessions (
   opname_date             DATE          NOT NULL,
   total_items             INT           NOT NULL DEFAULT 0,
   total_items_selisih     INT           NOT NULL DEFAULT 0,
-  total_difference_qty    INT           NOT NULL DEFAULT 0,
+  total_difference_qty    DECIMAL(15,3) NOT NULL DEFAULT 0,
   total_difference_value  DECIMAL(15,2) NOT NULL DEFAULT 0,
   notes                   TEXT,
   recorded_by             VARCHAR(100)  DEFAULT '',
@@ -43,9 +46,9 @@ CREATE TABLE IF NOT EXISTS stock_opname_items (
   product_name      VARCHAR(200)   NOT NULL,
   product_barcode   VARCHAR(50)    DEFAULT '',
   unit              VARCHAR(20)    DEFAULT 'pcs',
-  system_stock      INT            NOT NULL DEFAULT 0,
-  physical_stock    INT            NOT NULL DEFAULT 0,
-  difference        INT            NOT NULL DEFAULT 0,
+  system_stock      DECIMAL(15,3)  NOT NULL DEFAULT 0,
+  physical_stock    DECIMAL(15,3)  NOT NULL DEFAULT 0,
+  difference        DECIMAL(15,3)  NOT NULL DEFAULT 0,
   difference_value  DECIMAL(15,2)  NOT NULL DEFAULT 0,
   notes             VARCHAR(255)   DEFAULT '',
   created_at        DATETIME       DEFAULT CURRENT_TIMESTAMP,

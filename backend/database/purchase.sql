@@ -1,6 +1,10 @@
 -- ============================================================
 -- Migration: Modul Pembelian / Barang Masuk
--- Jalankan sekali di MySQL/phpMyAdmin
+-- Jalankan sekali di MySQL/phpMyAdmin, SETELAH init.sql
+--
+-- total_qty, quantity, previous_stock, new_stock memakai
+-- DECIMAL(15,3) supaya konsisten dengan products.stock (mendukung
+-- pembelian barang curah dalam satuan pecahan, mis. 0,5 kg).
 -- ============================================================
 
 USE pos_refactor;
@@ -24,7 +28,7 @@ CREATE TABLE IF NOT EXISTS purchases (
   supplier_name    VARCHAR(150)   DEFAULT '',
   purchase_date    DATE           NOT NULL,
   total_items      INT            DEFAULT 0,
-  total_qty        INT            DEFAULT 0,
+  total_qty        DECIMAL(15,3)  DEFAULT 0,
   total_cost       DECIMAL(15,2)  DEFAULT 0,
   notes            TEXT           DEFAULT '',
   recorded_by      VARCHAR(100)   DEFAULT '',
@@ -40,11 +44,11 @@ CREATE TABLE IF NOT EXISTS purchase_items (
   product_id     INT UNSIGNED   NOT NULL,
   product_name   VARCHAR(150)   NOT NULL,
   product_barcode VARCHAR(100)  DEFAULT '',
-  quantity       INT            NOT NULL,
+  quantity       DECIMAL(15,3)  NOT NULL,
   unit_cost      DECIMAL(15,2)  DEFAULT 0,
   subtotal_cost  DECIMAL(15,2)  DEFAULT 0,
-  previous_stock INT            DEFAULT 0,
-  new_stock      INT            DEFAULT 0,
+  previous_stock DECIMAL(15,3)  DEFAULT 0,
+  new_stock      DECIMAL(15,3)  DEFAULT 0,
   created_at     DATETIME       DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (purchase_id) REFERENCES purchases(id) ON DELETE CASCADE,
   FOREIGN KEY (product_id)  REFERENCES products(id)  ON DELETE RESTRICT
